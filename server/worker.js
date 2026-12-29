@@ -186,22 +186,27 @@ async function api(req, env, u, path) {
 
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
 async function setup(env, origin) {
-  const L = [], ok = (n, v, h) => L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`);
-  if (!env.BOT_TOKEN) ok('Токен бота', false, 'добавь секрет BOT_TOKEN в настройках Cloudflare');
-  if (!env.TMDB_TOKEN) ok('Ключ TMDB', false, 'добавь секрет TMDB_TOKEN в настройках Cloudflare');
-  try { await schema(env.DB); ok('База данных', true); } catch { ok('База данных', false, 'не подключена база D1 с именем DB'); }
-  if (env.TMDB_TOKEN) { const r = await fetch('https://api.themoviedb.org/3/configuration', { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}` } }); ok('Ключ TMDB', r.ok, 'не подошёл, нужен длинный API Read Access Token'); }
-  if (env.BOT_TOKEN) {
-    const me = await tg(env, 'getMe', {}); ok('Токен бота', me.ok, 'не подошёл, скопируй его из BotFather заново');
-    if (me.ok) {
-      ok('Имя бота', me.result.username === env.BOT_NAME, `токен от другого бота: @${me.result.username}`);
-      const a = await tg(env, 'setWebhook', { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'] });
-      ok('Связь бота с сервером', a.ok, a.description);
-      const b = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Кино', web_app: { url: env.APP_URL } } });
-      ok('Кнопка приложения', b.ok, b.description);
-      await tg(env, 'setMyDescription', { description: 'Подберу фильм под твой характер и настроение и сохраню всё, что ты посмотрел.' });
-    }
-  }
+  const L = [], ok = (n, v, h) => { L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`); return v; };
+  /* Сбой одной проверки не роняет страницу; ключи из текста ошибки вырезаем */
+  const hide = e => [env.BOT_TOKEN, env.TMDB_TOKEN].filter(Boolean).reduce((t, k) => t.split(k).join('***'), String(e && e.message || e)).replace(/\d{6,}:[\w-]{20,}|eyJ[\w.-]+/g, '***').slice(0, 200);
+  const step = async (n, f) => { try { return await f(); } catch (e) { ok(n, false, 'сбой: ' + hide(e)); } };
+  await step('База данных', async () => { await schema(env.DB); ok('База данных', true); });
+  /* Проверяем вид ключа до запроса: чаще всего подводит вставка */
+  const looks = (n, name, v, re, h) => !v ? ok(n, false, `добавь секрет ${name} в настройках Cloudflare`) : re.test(v) || ok(n, false, `${h}. Сейчас в ${name} знаков: ${v.length}${/\s/.test(v) ? ', внутри есть пробел или перенос строки' : ''}${/[^\x20-\x7e\s]/.test(v) ? ', есть посторонние символы' : ''}`);
+  if (looks('Ключ TMDB', 'TMDB_TOKEN', env.TMDB_TOKEN, /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/, 'нужен длинный API Read Access Token, он начинается с eyJ')) await step('Ключ TMDB', async () => {
+    const r = await fetch('https://api.themoviedb.org/3/configuration', { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}` } });
+    ok('Ключ TMDB', r.ok, `TMDB ответил ${r.status}, скопируй API Read Access Token заново`);
+  });
+  if (looks('Токен бота', 'BOT_TOKEN', env.BOT_TOKEN, /^\d+:[\w-]{30,}$/, 'он должен выглядеть как цифры, двоеточие и длинный набор букв')) await step('Токен бота', async () => {
+    const me = await tg(env, 'getMe', {});
+    if (!ok('Токен бота', me.ok, 'не подошёл, скопируй его из BotFather заново')) return;
+    ok('Имя бота', me.result.username === env.BOT_NAME, `токен от другого бота: @${me.result.username}`);
+    const a = await tg(env, 'setWebhook', { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'] });
+    ok('Связь бота с сервером', a.ok, a.description);
+    const b = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Кино', web_app: { url: env.APP_URL } } });
+    ok('Кнопка приложения', b.ok, b.description);
+    await tg(env, 'setMyDescription', { description: 'Подберу фильм под твой характер и настроение и сохраню всё, что ты посмотрел.' });
+  });
   /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
   if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));
   return new Response(L.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });

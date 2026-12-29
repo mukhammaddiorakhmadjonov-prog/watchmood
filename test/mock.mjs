@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import worker from '../server/worker.js';
-export const TOKEN = '1:TEST';
+export const TOKEN = '123456:TESTTESTTESTTESTTESTTESTTESTTEST';
 function d1() {
   const db = new DatabaseSync(':memory:');
   const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), run: async () => { db.prepare(sql).run(...args); return {}; }, first: async () => db.prepare(sql).get(...args) ?? null, all: async () => ({ results: db.prepare(sql).all(...args) }) });
@@ -27,7 +27,7 @@ function fakeTmdb(u) {
   return { results: Array.from({ length: 20 }, (_, i) => movie(seed + pg * 20 + i)) };
 }
 export function start(port, appOrigin) {
-  const env = { DB: d1(), BOT_TOKEN: TOKEN, TMDB_TOKEN: 't', BOT_NAME: 'watchmood_app_bot', APP_URL: appOrigin + '/' }, real = globalThis.fetch;
+  const env = { DB: d1(), BOT_TOKEN: TOKEN, TMDB_TOKEN: 'eyJa.b.c', BOT_NAME: 'watchmood_app_bot', APP_URL: appOrigin + '/' }, real = globalThis.fetch;
   globalThis.fetch = async (url, o = {}) => {
     const u = new URL(url);
     if (u.host === 'api.themoviedb.org') return Response.json(fakeTmdb(u));
