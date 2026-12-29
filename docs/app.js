@@ -244,7 +244,7 @@ async function drawLove() {
 function drawResult() {
   const R = result, P = R.picks;
   main.innerHTML = `<div class="meta" style="margin-bottom:6px"><span>${R.source === 'want' ? tr('Из твоего списка') : tr('Твой вечер')}</span></div><h2 style="margin-bottom:18px">${esc(tr(R.name))}</h2>${P.map((p, i) => { const f = films.get(p.card.id), ch = R.chosen === p.card.id;
-    return `<article class="pick"><button data-film="${i}" style="padding:0" aria-label="${esc(p.card.t)}, ${tr('подробнее')}">${img(p.card.p, p.card.t)}</button><div><span class="role" style="--h:${[355, 265, 25, 185, 45][i % 5]}">${esc(tr(p.role))}</span><h3>${esc(p.card.t)}</h3><p class="sub">${[p.card.o !== p.card.t && esc(p.card.o), p.card.y, p.min && p.min + ` ${tr('мин')}`, p.vote && '★ ' + dec(p.vote.toFixed(1))].filter(Boolean).join(' · ')}</p><p>${esc(p.why)}</p><button class="more" data-film="${i}">${tr('Описание и озвучка ›')}</button></div><div class="acts"><button class="${ch ? 'sec' : 'go'}" data-choose="${i}" ${ch ? 'disabled' : ''}>${ch ? `✓ ${tr('Смотрю сегодня')}` : `▶ ${tr('Смотрю сегодня')}`}</button><button class="sec" data-want="${i}" ${f && f.status !== 'no' ? 'disabled' : ''}>${f && f.status === 'want' ? `✓ ${tr('В списке')}` : `🔖 ${tr('Хочу позже')}`}</button><button class="sec" data-seen="${i}">${f && f.status === 'seen' ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Уже смотрел')}`}</button><button class="sec" data-not="${i}" ${f && f.hide ? 'disabled' : ''}>👎 ${tr('Не моё')}</button></div></article>`; }).join('') || `<p class="sub">${tr('Под такие условия больше ничего не нашлось.')} ${R.source === 'want' ? tr('Добавь фильмов в список или начни обычный подбор.') : tr('Начни новый вечер и сними запрет или дай больше времени.')}</p>`}
+    return `<article class="pick"><button data-film="${i}" style="padding:0" aria-label="${esc(p.card.t)}, ${tr('подробнее')}">${img(p.card.p, p.card.t)}</button><div><span class="role" style="--h:${[355, 265, 25, 185, 45][i % 5]}">${esc(tr(p.role))}</span><h3>${esc(p.card.t)}</h3><p class="sub">${[p.card.o !== p.card.t && esc(p.card.o), p.card.y, p.min && p.min + ` ${tr('мин')}`, p.vote && '★ ' + dec(p.vote.toFixed(1))].filter(Boolean).join(' · ')}</p><p>${esc(p.why)}</p><button class="more" data-film="${i}">${tr('Описание и озвучка ›')}</button></div><div class="acts"><button class="${ch ? 'sec' : 'go'}" data-choose="${i}" ${ch ? 'disabled' : ''}>${ch ? `✓ ${tr('Смотрю сегодня')}` : `▶ ${tr('Смотрю сегодня')}`}</button><button class="sec" data-want="${i}" ${f && f.status !== 'no' ? 'disabled' : ''}>${f && f.status === 'want' ? `✓ ${tr('В списке')}` : `🔖 ${tr('Хочу позже')}`}</button><button class="sec" data-seen="${i}">${f && f.status === 'seen' ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Уже смотрел')}`}</button><button class="sec" data-not="${i}" ${f && f.hide ? 'disabled' : ''}>👎 ${tr('Не моё')}</button>${ch ? `<button class="go" style="grid-column:1/-1" data-watch="${i}">▶ ${tr('Смотреть')}</button>` : ''}</div></article>`; }).join('') || `<p class="sub">${tr('Под такие условия больше ничего не нашлось.')} ${R.source === 'want' ? tr('Добавь фильмов в список или начни обычный подбор.') : tr('Начни новый вечер и сними запрет или дай больше времени.')}</p>`}
   <div class="foot" style="margin-top:12px">${quiz && P.length ? `<button class="go" data-do="five">${tr('Ещё 5 фильмов')}</button>` : ''}<button class="sec" data-do="newday">↻ ${tr('Новый подбор')}</button></div>`;
 }
 const G = { 28: tr('боевик'), 12: tr('приключения'), 16: tr('мультфильм'), 35: tr('комедия'), 80: tr('криминал'), 99: tr('документальный'), 18: tr('драма'), 10751: tr('семейный'), 14: tr('фэнтези'), 36: tr('история'), 27: tr('ужасы'), 10402: tr('музыка'), 9648: tr('детектив'), 10749: tr('мелодрама'), 878: tr('фантастика'), 53: tr('триллер'), 10752: tr('военный'), 37: tr('вестерн') };
@@ -350,6 +350,9 @@ function openStats() {
 }
 const uzMemo = new Map();
 const aboutUz = id => { if (!uzMemo.has(id)) { const p = api('about/' + id); uzMemo.set(id, p); p.catch(() => uzMemo.delete(id)); } return uzMemo.get(id); };
+/* Поиск в браузере: озвучка и «Смотреть» */
+const web = q => { const u = 'https://www.google.com/search?q=' + encodeURIComponent(q); try { tg.openLink(u); } catch { window.open(u, '_blank'); } };
+const watchQ = f => [f.t, f.y, tr('фильм смотреть онлайн')].filter(Boolean).join(' ');
 /* Список «Хочу посмотреть» с главного экрана: сразу фильмы, подбор по настроению отдельной кнопкой */
 function openWant() {
   open({ draw() { const L = list('want').sort((a, b) => (b.added || 0) - (a.added || 0));
@@ -362,7 +365,8 @@ function openFilm(base) {
   const L = { draw() {
     const f = cur(), S = f.status === 'seen';
     paint(`${topBar('', tr('Закрыть'))}<div class="fh">${img(f.p, f.t)}<div><h2 style="font-size:25px">${esc(f.t)}</h2><p class="sub">${f.o !== f.t ? esc(f.o) : ''}</p><p class="sub">${[f.y, D && D.runtime && D.runtime + ` ${tr('мин')}`, D && D.vote_average && '★ ' + dec(D.vote_average.toFixed(1))].filter(Boolean).join(' · ')}</p><p class="sub">${(f.g || []).map(g => G[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>
-    <div class="acts"><button class="${S ? 'sec' : 'go'}" data-st="seen">${S ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Смотрел')}`}</button>${S ? '' : `<button class="sec" data-st="want">${f.status === 'want' ? `✕ ${tr('Убрать из списка')}` : `🔖 ${tr('Хочу посмотреть')}`}</button>`}${S ? `<button class="sec" data-fav aria-pressed="${!!f.fav}">${f.fav ? `❤️ ${tr('Любимый')}` : `🤍 ${tr('В любимые')}`}</button>` : ''}</div>
+    <button class="go wide" style="margin-top:16px" data-find="${esc(watchQ(f))}">▶ ${tr('Смотреть')}</button><p class="sub" style="font-size:14px;margin-top:6px">${tr('Откроется поиск этого фильма в браузере.')}</p>
+    <div class="acts"><button class="sec" data-st="seen">${S ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Смотрел')}`}</button>${S ? '' : `<button class="sec" data-st="want">${f.status === 'want' ? `✕ ${tr('Убрать из списка')}` : `🔖 ${tr('Хочу посмотреть')}`}</button>`}${S ? `<button class="sec" data-fav aria-pressed="${!!f.fav}">${f.fav ? `❤️ ${tr('Любимый')}` : `🤍 ${tr('В любимые')}`}</button>` : ''}</div>
     ${S ? `<label>${tr('Оценка')}</label><div class="stars">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-star="${n}" aria-pressed="${f.rating === n}">${n}</button>`).join('')}</div>
     <label>${tr('Когда смотрел')}<input type="date" id="fdate" max="${today()}" value="${esc(f.date || '')}"></label>
     <label>${tr('С кем')}<input id="fwith" maxlength="100" value="${esc(f.with || '')}"></label>
@@ -374,7 +378,7 @@ function openFilm(base) {
   redraw() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
   close() { if ($('fdate')) L.keep(); },
   click(b) { const d = b.dataset, f = cur();
-    if (d.find) { const u = 'https://www.google.com/search?q=' + encodeURIComponent(d.find); try { tg.openLink(u); } catch { window.open(u, '_blank'); } return; }
+    if (d.find) return web(d.find);
     if ($('fdate')) L.keep(); const g = cur();
     if (d.st === 'seen') { if (f.status !== 'seen') { setFilm(g, { status: 'seen', date: today(), added: Date.now(), hide: null }); buzz(); } }
     else if (d.st === 'want') setFilm(g, f.status === 'want' ? { status: null } : { status: 'want', added: Date.now(), hide: null });
@@ -505,6 +509,7 @@ main.addEventListener('click', async e => {
   if (d.open) { const id = +d.open; return openFilm(films.get(id) || (found || []).find(f => f.id === id)); }
   if (d.self != null) { W.tellType(me, d.self); saveMe(); const y = window.scrollY; draw(); window.scrollTo(0, y); return; }
   if (d.film) return openFilm(result.picks[+d.film].card);
+  if (d.watch) return web(watchQ(result.picks[+d.watch].card));
   if (d.choose) { b.disabled = true; return choose(result.picks[+d.choose]).finally(() => { b.disabled = false; }); }
   if (d.want) { ev('want', +d.want); put(result.picks[+d.want].card, { status: 'want', hide: null }); buzz(); return draw(); }
   if (d.seen) { const c = result.picks[+d.seen].card; if ((films.get(c.id) || {}).status !== 'seen') put(c, { status: 'seen' }); return openFilm(c); }
