@@ -115,6 +115,7 @@ const MOODQ = [{ k: 'pad' }, { k: 'head', q: 'Голова сейчас', o: [['
 /* Известные фильмы разных жанров для знакомства, номера TMDB */
 const LOVE = [27205, 13, 77338, 603, 597, 194, 155, 129, 550, 313369, 496243, 120, 278, 18785, 419430, 120467, 157336, 771, 38, 76341, 680, 671, 546554, 497];
 let tab = 'pick', quiz = null, result = null, pool = [], shown = [], t0 = 0, run = 0;
+const FINE_MAX = 8;   // больше уточнений за вечер не задаём
 const known = () => W.traitQuota(me) === 0 && !!me.loved;
 function startQuiz(kind, source) {
   run++; result = null; shown = []; pool = [];
@@ -133,7 +134,7 @@ async function next() {
   try {
     if (!pool.length || q.fresh !== JSON.stringify({ ...q.mood, fine: 0 })) { main.innerHTML = '<p class="load">Собираю фильмы под этот вечер…</p>'; await loadPool(q); q.fresh = JSON.stringify({ ...q.mood, fine: 0 }); }
     if (my !== run) return;
-    const f = q.enough ? null : W.nextFine(view(), pool, q.mood, ctx(), { skip: shown });
+    const f = q.enough ? null : W.nextFine(view(), pool, q.mood, ctx(), { skip: shown, max: FINE_MAX });
     if (f) { q.steps.push({ k: 'fine', q: f }); return draw(); }
     main.innerHTML = '<p class="load">Выбираю лучшие…</p>';
     await finish(q, my);
@@ -204,21 +205,26 @@ function drawPick() {
   main.innerHTML = known() ? `<div class="hero"><h2>Что посмотрим сегодня?</h2><p>Я тебя помню. Нужно от 11 до 15 быстрых ответов о вечере.</p><button class="go wide" data-do="start">Подобрать фильм</button>${list('want').length > 1 ? `<button class="sec" data-do="fromwant">Выбрать из моего списка (${list('want').length})</button>` : ''}</div>`
     : `<div class="hero"><h2>Фильм под твой характер и настроение</h2><p>Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.</p><button class="go wide" data-do="start">${n ? 'Продолжить' : 'Познакомиться'}</button></div>`;
 }
+const n0 = () => Object.keys(me.asked).length;
 function drawQuiz() {
   const s = quiz.steps[quiz.i], n = quiz.steps.length, m = quiz.mood; if (!s) return;
   t0 = performance.now();
-  const left = quiz.steps.slice(quiz.i).filter(x => x.k === 'trait').length;
-  const where = s.k === 'trait' ? 'Знакомство, осталось ' + left : s.k === 'love' ? 'Знакомство, последний шаг' : s.k === 'fine' ? 'Уточняю, пока это меняет подборку' : 'Сегодняшний вечер';
+  /* Счётчик свой у каждой части. Уточнений заранее не посчитать: их от 4 до 8, поэтому полоса сразу рассчитана на 8 и назад не едет */
+  const same = k => quiz.steps.filter(x => k(x.k)), at = k => quiz.steps.slice(0, quiz.i + 1).filter(x => k(x.k)).length;
+  const isT = k => k === 'trait', isF = k => k === 'fine', isM = k => !['trait', 'love', 'fine'].includes(k);
+  const before = quiz.kind === 'more' || !isT(s.k) ? 0 : n0() - (at(isT) - 1);
+  const [where, num] = isT(s.k) ? ['Знакомство', `${before + at(isT)} из ${before + same(isT).length}`] : s.k === 'love' ? ['Знакомство, последний шаг', ''] : isF(s.k) ? ['Последние уточнения', `${at(isF)}, максимум ${FINE_MAX}`] : ['Сегодняшний вечер', `${at(isM)} из ${same(isM).length}`];
+  const all = quiz.kind === 'more' ? n : n - same(isF).length + FINE_MAX;
   let b = '', foot = '';
   if (s.k === 'trait') { const it = W.nextItem(me), o = [[1, it.a], [-1, it.b]]; if (it.id.charCodeAt(1) % 2) o.reverse();
     b = `<h2>Что больше про тебя обычно?</h2><div class="opts two">${o.map(([y, t]) => `<button class="opt" data-y="${y}">${esc(t)}</button>`).join('')}</div>`; foot = '<button class="txt" data-y="0">И то и то</button>'; }
   else if (s.k === 'love') { b = `<h2>Отметь фильмы, которые любишь</h2><p class="sub" style="margin-top:8px">Они сразу попадут в дневник и в любимые.</p><div class="posters" id="lv"><p class="sub">Загружаю…</p></div>`; foot = '<button class="go" data-do="loved">Дальше</button>'; drawLove(); }
   else if (s.k === 'pad') { let g = ''; for (let r = 2; r >= -2; r--) for (let c = -2; c <= 2; c++) { const h = c < 0 ? 350 - (r + 2) * 6 : 205 - (r + 2) * 40 * (c ? 1 : 0); g += `<button data-v="${c / 2}" data-a="${r / 2}" style="background:hsl(${h} ${c ? 45 + Math.abs(c) * 12 : 6}% ${26 + (r + 2) * 6}%)" aria-label="${['неприятно', 'скорее неприятно', 'нейтрально', 'скорее приятно', 'приятно'][c + 2]}, ${['сил нет', 'сил мало', 'сил средне', 'бодро', 'очень бодро'][r + 2]}"></button>`; }
-    b = `<h2>Как ты сейчас? Нажми на клетку</h2><p class="mid">Много энергии</p><div class="pad">${g}</div><div class="ends"><span>Неприятно</span><span>Мало энергии</span><span>Приятно</span></div>`; }
+    b = `<h2>Как ты сейчас? Нажми на клетку</h2><p class="mid">Много энергии</p><div class="padw"><span>Неприятно</span><div class="pad">${g}</div><span>Приятно</span></div><p class="mid" style="margin:0">Мало энергии</p>`; }
   else if (s.k === 'fine') { b = `<h2>Сегодня скорее…</h2><div class="opts two"><button class="opt" data-fine="1">${s.q.a}</button><button class="opt" data-fine="-1">${s.q.b}</button></div>`; foot = '<button class="txt" data-fine="0">Всё равно</button><button class="txt" data-do="enough">Хватит, показывай</button>'; }
   else if (s.k === 'veto') { b = `<h2>${s.q}</h2><div class="opts">${Object.entries(W.VETO).map(([k, v]) => `<button class="opt" data-veto="${k}" aria-pressed="${m.veto.includes(k)}">${v.name}</button>`).join('')}</div><button class="tog" data-do="again" aria-pressed="${!!m.again}">Можно то, что уже смотрел</button>`; foot = '<button class="go" data-do="veto">Дальше</button>'; }
   else { const u = ['company', 'time'].includes(s.k) ? W.usual(me, s.k, ctx()) : null; b = `<h2>${s.q}</h2><div class="opts">${s.o.map(([k, t]) => `<button class="opt" data-o="${k}">${t}${u === String(k) ? '<small>как обычно</small>' : ''}</button>`).join('')}</div>`; }
-  main.innerHTML = `<div class="bar"><i style="width:${100 * quiz.i / n}%"></i></div><div class="meta"><span>${where}</span><span>${quiz.i + 1} из ${n}</span></div>${b}<div class="foot" style="margin-top:18px"><button class="txt" data-do="${quiz.undo.length ? 'undo' : 'quit'}">${quiz.undo.length ? 'Назад' : 'Выйти'}</button>${foot}</div>`;
+  main.innerHTML = `<div class="bar"><i style="width:${100 * quiz.i / all}%"></i></div><div class="meta"><span>${where}</span><span>${num}</span></div>${b}<div class="foot" style="margin-top:18px"><button class="txt" data-do="${quiz.undo.length ? 'undo' : 'quit'}">${quiz.undo.length ? 'Назад' : 'Выйти'}</button>${foot}</div>`;
 }
 let loveSet = new Map();
 async function drawLove() {
