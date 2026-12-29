@@ -202,12 +202,17 @@ async function setup(env, origin) {
       await tg(env, 'setMyDescription', { description: 'Подберу фильм под твой характер и настроение и сохраню всё, что ты посмотрел.' });
     }
   }
+  /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
+  if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));
   return new Response(L.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
+/* Лишний пробел или перенос строки при вставке ключа не должен ничего ломать */
+const clean = env => { const e = { ...env }; for (const k of ['BOT_TOKEN', 'TMDB_TOKEN']) if (typeof e[k] === 'string') e[k] = e[k].trim(); return e; };
+
 export default {
-  async fetch(req, env) {
-    const url = new URL(req.url), origin = new URL(env.APP_URL).origin;
+  async fetch(req, env0) {
+    const env = clean(env0), url = new URL(req.url), origin = new URL(env.APP_URL).origin;
     if (url.pathname === '/setup') return setup(env, url.origin);
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
@@ -229,5 +234,5 @@ export default {
     res.headers.set('Access-Control-Max-Age', '86400');
     return res;
   },
-  async scheduled(_, env, c) { c.waitUntil(sendAsks(env)); }
+  async scheduled(_, env, c) { c.waitUntil(sendAsks(clean(env))); }
 };
