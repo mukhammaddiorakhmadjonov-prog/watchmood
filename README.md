@@ -8,8 +8,8 @@
 
 ## Запуск
 1. GitHub: Settings → Pages → Deploy from a branch → `main`, папка `/docs`.
-2. Cloudflare: Workers & Pages → Create application → GitHub → `watchmood`. Имя Worker `watchmood`, команда загрузки `npx wrangler deploy`.
-3. В настройках Worker добавить секреты `BOT_TOKEN` (от @BotFather) и `TMDB_TOKEN` (API Read Access Token). В репозиторий их не записывать.
+2. Cloudflare: Workers & Pages → Create application → GitHub → `watchmood`. Имя Worker `watchmood`, команда загрузки (Deploy command) `npm run deploy`.
+3. В Settings → Build → Variables and secrets добавить секреты `BOT_TOKEN` (от @BotFather) и `TMDB_TOKEN` (API Read Access Token). В репозиторий их не записывать.
 4. Вписать адрес Worker в `docs/config.js`.
 5. Открыть `https://адрес-worker/setup`: проверит ключи и настроит бота.
 
