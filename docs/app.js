@@ -275,6 +275,7 @@ function drawSelf() {
   <div class="block"><h3>${tr('Не похоже на тебя?')}</h3><div class="opts" style="margin:0">${KIND.map(([k, t]) => `<button class="opt" data-self="${k}" aria-pressed="${me.self === k}">${tr(k)}<small>${t}</small></button>`).join('')}</div>${me.self ? `<button class="sec" data-self="">${tr('Пусть решает тест')}</button>` : ''}${n >= W.FIRST_RUN && n < W.ITEMS.length ? `<button class="sec" data-do="more">${tr('Ещё 5 вопросов обо мне')}</button>` : ''}</div>
   <div class="block"><h3>${tr('Город')}</h3><p class="sub">${tr('Нужен только для длины дня. Геолокацию не запрашиваю.')}</p><select id="city" aria-label="${tr('Город')}">${Object.entries(CITY).map(([k, v]) => `<option value="${k}" ${k === (me.city || '') ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
   ${info.code ? `<div class="block"><h3>${tr('Твоя ссылка')}</h3><p class="sub" style="overflow-wrap:anywhere">${esc(link())}</p><p class="sub">${info.invited ? `${tr('По ней пришли:')} ` + info.invited : tr('Она уже вшита в дневник, которым ты делишься.')}</p><button class="sec" data-do="copy">📋 ${tr('Скопировать')}</button></div>` : ''}
+  <div class="block gift"><h3>💛 ${tr('Поддержать проект')}</h3><p class="sub">${tr('Всё в приложении бесплатно. Донат по желанию и ничего не открывает.')}</p><div class="sums">${[25, 50, 100, 250, 500].map(n => `<button data-gift="${n}">${n} ⭐</button>`).join('')}</div><p class="sub" style="font-size:14px">${tr('Донатом ты принимаешь условия: команда /terms в чате с ботом. Вернуть можно 21 день: /paysupport.')}</p></div>
   <div class="block"><h3>${tr('Данные')}</h3><p class="sub">${tr('Профиль и дневник видишь только ты. Бот хранит ответы, фильмы, оценки и заметки, чтобы они были на всех твоих устройствах.')}</p><button class="${wipe ? 'go' : 'sec bad'}" data-do="wipe">${wipe ? tr('Да, удалить всё навсегда') : tr('Удалить все мои данные')}</button></div>
   <div class="block tmdb">${LOGO}<span>${tr('Фильмы, постеры и тренды: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.')}</span></div>`;
 }
@@ -444,6 +445,13 @@ main.addEventListener('click', async e => {
   if (d.veto) { const v = quiz.mood.veto, on = v.includes(d.veto); quiz.mood.veto = on ? v.filter(x => x !== d.veto) : [...v, d.veto]; b.setAttribute('aria-pressed', !on); return; }
   if (d.love) { const id = +d.love; if (loveSet.has(id)) loveSet.delete(id); else loveSet.set(id, 1); b.setAttribute('aria-pressed', loveSet.has(id)); return; }
   if (d.lang) { b.disabled = true; return setLang(d.lang); }
+  if (d.gift) {
+    b.disabled = true;
+    try { const { link } = await post('donate', { amount: +d.gift });
+      if (tg.openInvoice) tg.openInvoice(link, s => { if (s === 'paid') { toast(tr('Спасибо за поддержку!')); buzz('medium'); } else if (s === 'failed') toast(tr('Оплата не прошла')); }); else tg.openTelegramLink(link);
+    } catch { toast(tr('Нет связи, попробуй ещё раз')); }
+    b.disabled = false; return;
+  }
   if (d.seg) { seg = d.seg; return draw(); }
   if (d.open) { const id = +d.open; return openFilm(films.get(id) || (found || []).find(f => f.id === id)); }
   if (d.self != null) { W.tellType(me, d.self); saveMe(); const y = window.scrollY; draw(); window.scrollTo(0, y); return; }

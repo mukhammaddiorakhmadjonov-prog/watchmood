@@ -18,7 +18,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS users_ref ON users(ref)`,
   `CREATE TABLE IF NOT EXISTS films(user INTEGER, film INTEGER, status TEXT, data TEXT, updated INTEGER, PRIMARY KEY(user, film)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS asks(user INTEGER, film INTEGER, title TEXT, day TEXT, due INTEGER, state TEXT, payload TEXT, PRIMARY KEY(user, film)) WITHOUT ROWID`,
-  `CREATE INDEX IF NOT EXISTS asks_due ON asks(state, due)`
+  `CREATE INDEX IF NOT EXISTS asks_due ON asks(state, due)`,
+  `CREATE TABLE IF NOT EXISTS donations(id INTEGER PRIMARY KEY, charge TEXT UNIQUE, user INTEGER, amount INTEGER, at INTEGER, state TEXT)`
 ];
 let ready = null;
 /* Язык добавлен позже: в старой базе колонки ещё нет */
@@ -64,8 +65,33 @@ async function putSeen(db, user, film, patch, base = {}) {
   await db.prepare(`INSERT INTO films(user,film,status,data,updated) VALUES(?,?,'seen',?,?) ON CONFLICT(user,film) DO UPDATE SET status='seen',data=excluded.data,updated=excluded.updated`)
     .bind(user, film, JSON.stringify(data), now()).run();
 }
+/* Донаты звёздами Telegram (валюта XTR). Ничего не открывают. Вернуть можно самому через /paysupport, пока звёзды не вышли из удержания */
+const GIFTS = [25, 50, 100, 250, 500], REFUND_DAYS = 21;
+const giftOk = (p, user) => { const [k, id, n] = String(p.invoice_payload).split(':'); return k === 'donate' && Number(id) === user && p.currency === 'XTR' && Number(n) === p.total_amount && GIFTS.includes(p.total_amount); };
+async function paySupport(env, u) {
+  const T = await userText(env.DB, u), { results } = await env.DB.prepare(`SELECT id,amount,at FROM donations WHERE user=? AND state='paid' AND at>? ORDER BY at DESC LIMIT 5`).bind(u.id, now() - REFUND_DAYS * DAY).all();
+  return tg(env, 'sendMessage', { chat_id: u.id, text: results.length ? T.refundPick : T.refundNone, ...(results.length ? { reply_markup: { inline_keyboard: results.map(d => [{ text: `↩ ${d.amount} ⭐, ${new Date(d.at * 1000).toISOString().slice(0, 10)}`, callback_data: `p:back:${d.id}` }]) } } : {}) });
+}
+async function refund(env, q, id) {
+  const db = env.DB, T = await userText(db, q.from), at = { chat_id: q.message.chat.id, message_id: q.message.message_id };
+  /* Сначала помечаем, потом возвращаем: двойное нажатие не вернёт дважды */
+  const d = await db.prepare(`UPDATE donations SET state='refunding' WHERE id=? AND user=? AND state='paid' AND at>? RETURNING charge,amount`).bind(id, q.from.id, now() - REFUND_DAYS * DAY).first();
+  if (!d) return;
+  const r = await tg(env, 'refundStarPayment', { user_id: q.from.id, telegram_payment_charge_id: d.charge }).catch(() => ({})), ok = r.ok || /ALREADY_REFUNDED/i.test(r.description || '');
+  await db.prepare('UPDATE donations SET state=? WHERE id=?').bind(ok ? 'refunded' : 'paid', id).run();
+  return tg(env, 'editMessageText', { ...at, text: ok ? T.refunded(d.amount) : T.refundFail });
+}
 async function onUpdate(env, up) {
-  const db = env.DB, m = up.message, q = up.callback_query;
+  const db = env.DB, m = up.message, q = up.callback_query, pre = up.pre_checkout_query;
+  if (pre) { const ok = giftOk(pre, pre.from.id); return tg(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: pre.id, ok, ...(ok ? {} : { error_message: TEXT[langOf(null, pre.from.language_code)].payBad }) }); }
+  if (m && m.successful_payment) {
+    const p = m.successful_payment;
+    await db.prepare(`INSERT INTO donations(charge,user,amount,at,state) VALUES(?,?,?,?,'paid') ON CONFLICT(charge) DO NOTHING`).bind(p.telegram_payment_charge_id, m.from.id, p.total_amount, now()).run();
+    return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).thanks(p.total_amount) });
+  }
+  if (m && m.refunded_payment) return db.prepare(`UPDATE donations SET state='refunded' WHERE charge=?`).bind(m.refunded_payment.telegram_payment_charge_id).run();
+  if (m && m.chat.type === 'private' && /^\/paysupport\b/.test(m.text || '')) return paySupport(env, m.from);
+  if (m && m.chat.type === 'private' && /^\/terms\b/.test(m.text || '')) return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).terms });
   if (m && m.chat.type === 'private') {
     const ref = /^\/start ([a-z0-9]{8})$/.exec(m.text || '');
     await ensureUser(db, m.from, ref && ref[1]);
@@ -77,6 +103,7 @@ async function onUpdate(env, up) {
   const at = { chat_id: q.message.chat.id, message_id: q.message.message_id };
   const ask = await db.prepare('SELECT * FROM asks WHERE user=? AND film=?').bind(user, film).first();
   await tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
+  if (kind === 'p') return refund(env, q, film);
   if (!ask) return;
   const t = esc(ask.title), T = await userText(db, q.from);
   if (kind === 'a' && ask.state === 'sent') {
@@ -169,6 +196,12 @@ async function api(req, env, u, path) {
     await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(id, Number(b.film)).run();
     return json({ ok: true });
   }
+  if (path === 'donate' && req.method === 'POST') {
+    const { amount } = await req.json(); if (!GIFTS.includes(amount)) return json({ error: 'bad' }, 400);
+    await ensureUser(db, u);
+    const T = await userText(db, u), r = await tg(env, 'createInvoiceLink', { title: T.payTitle, description: T.payAbout, payload: `donate:${id}:${amount}`, provider_token: '', currency: 'XTR', prices: [{ label: T.payTitle, amount }] });
+    return r.ok ? json({ link: r.result }) : json({ error: 'telegram' }, 502);
+  }
   /* Экспорт уходит только самому человеку, в его чат с ботом */
   if (path === 'export/text' && req.method === 'POST') {
     const { parts } = await req.json();
@@ -189,8 +222,9 @@ async function api(req, env, u, path) {
 }
 
 /* Связь бота с сервером. У нового адреса workers.dev Telegram иногда не находит IP, тогда подсказываем его сами */
+const UPDATES = ['message', 'callback_query', 'pre_checkout_query'];
 async function hook(env, origin) {
-  const q = { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'] };
+  const q = { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: UPDATES };
   const a = await tg(env, 'setWebhook', q);
   if (a.ok || !/resolve host/i.test(a.description || '')) return a;
   const d = await fetch(`https://cloudflare-dns.com/dns-query?type=A&name=${new URL(origin).hostname}`, { headers: { Accept: 'application/dns-json' } }).then(r => r.json()).catch(() => ({}));
@@ -202,7 +236,7 @@ async function hook(env, origin) {
 /* Если связь пропала или сбоит, сервер восстанавливает её сам */
 async function healHook(env) {
   const i = await tg(env, 'getWebhookInfo', {}), r = i.result || {};
-  if (i.ok && (r.url !== env.SELF_URL + '/bot' || now() - (r.last_error_date || 0) < 1200)) await hook(env, env.SELF_URL);
+  if (i.ok && (r.url !== env.SELF_URL + '/bot' || !UPDATES.every(x => (r.allowed_updates || []).includes(x)) || now() - (r.last_error_date || 0) < 1200)) await hook(env, env.SELF_URL);
 }
 
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
@@ -228,6 +262,7 @@ async function setup(env, origin) {
     ok('Кнопка приложения', b.ok, b.description);
     await tg(env, 'setMyDescription', { description: TEXT.ru.about });
     for (const l of ['uz', 'en']) await tg(env, 'setMyDescription', { description: TEXT[l].about, language_code: l });
+    for (const l of LANGS) await tg(env, 'setMyCommands', { commands: Object.entries(TEXT[l].cmd).map(([command, description]) => ({ command, description })), ...(l === 'ru' ? {} : { language_code: l }) });
   });
   /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
   if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));
@@ -244,7 +279,9 @@ export default {
     if (url.pathname === '/setup') return setup(env, url.origin);
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
-      try { await schema(env.DB); await onUpdate(env, await req.json()); } catch (e) { console.error('bot', e); }
+      let up = {};
+      try { up = await req.json(); await schema(env.DB); await onUpdate(env, up); }
+      catch (e) { console.error('bot', e); if (up.message && up.message.successful_payment) return new Response('retry', { status: 500 }); }   // платёж не теряем: Telegram пришлёт его ещё раз
       return new Response('ok');
     }
     if (!url.pathname.startsWith('/api/')) return new Response('WatchMood');
