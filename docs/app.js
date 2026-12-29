@@ -1,7 +1,7 @@
 /* WatchMood: мини-приложение Telegram. Алгоритм в engine.js, экспорт в export.js */
 (function () {
 'use strict';
-const W = window.WatchMood, X = window.WMExport, T = window.WMSeries, { tr, pl, lang, dec, decade } = window.WMI18n, TL = lang === 'en' ? 'en' : 'ru', tg = window.Telegram && window.Telegram.WebApp, API = window.WM_API;
+const W = window.WatchMood, X = window.WMExport, T = window.WMSeries, C = window.WMLists, { tr, pl, lang, dec, decade } = window.WMI18n, TL = lang === 'en' ? 'en' : 'ru', tg = window.Telegram && window.Telegram.WebApp, API = window.WM_API;
 const $ = id => document.getElementById(id), main = $('main'), over = $('over');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const pad2 = n => String(n).padStart(2, '0'), dstr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, today = () => dstr(new Date());
@@ -44,6 +44,7 @@ function put(f, patch) {
   const old = films.get(f.id), n = { ...f, ...(old || {}), ...patch, id: f.id };
   if (!old) n.added = Date.now();
   for (const k in n) if (n[k] === '' || n[k] === null || n[k] === false || n[k] === undefined) delete n[k];
+  if (n.status !== 'want' || !old || old.status !== 'want') delete n.q;   // место в очереди есть только у «Хочу посмотреть»
   if (n.status) films.set(f.id, n); else films.delete(f.id);
   if (!dirty.films.includes(f.id)) dirty.films.push(f.id);
   local(); later();
@@ -229,7 +230,7 @@ function drawPick() {
   if (quiz && !result) return drawQuiz();
   if (result) return drawResult();
   const n = Object.keys(me.asked).length;
-  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p><button class="go wide" data-do="start">${tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>`
+  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p><button class="go wide" data-do="start">${tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div><button class="lists" data-do="lists"><span class="e" aria-hidden="true">🏆</span><span><b>${tr('Подборки')}</b><small>${tr('100 фильмов, которые стоит увидеть, и ещё десятки списков')}</small></span></button>`
     : `<div class="hero lit">${langs()}<h2>${tr('Фильм под твой характер и настроение')}</h2><p>${tr('Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.')}</p><button class="go wide" data-do="start">${n ? tr('Продолжить') : tr('Познакомиться')}</button></div>`;
 }
 const n0 = () => Object.keys(me.asked).length;
@@ -270,14 +271,15 @@ let seg = 'seen', found = null, sq = '', st;
 const TG = { 10759: tr('приключения'), 16: tr('мультфильм'), 35: tr('комедия'), 80: tr('криминал'), 99: tr('документальный'), 18: tr('драма'), 10751: tr('семейный'), 10762: tr('детский'), 9648: tr('детектив'), 10765: tr('фантастика'), 10766: tr('мыльная опера'), 10768: tr('военный'), 37: tr('вестерн') };
 const row = (f, r) => `<button class="row" data-open="${f.id}">${img(f.p, f.t, 'w92')}<span><b>${esc(f.t)}</b><small>${[f.o !== f.t && esc(f.o), f.y].filter(Boolean).join(', ')}${isTv(f) ? ` · 📺 ${tr('сериал')}` : ''}${f.status === 'seen' && X.state(f) ? ', ' + X.state(f) : ''}${f.review ? ` · ${tr('есть отзыв')}` : ''}</small></span><span class="num">${r ?? f.rating ?? ''}</span></button>`;
 function drawMine() {
-  const S = list('seen').filter(f => ofKind(f)), N = list('want').filter(f => ofKind(f)), L = seg === 'seen' ? X.order(S) : seg === 'want' ? N.sort((a, b) => (b.added || 0) - (a.added || 0)) : S.filter(f => f.fav);
+  const S = list('seen').filter(f => ofKind(f)), N = queue(), L = seg === 'seen' ? X.order(S) : seg === 'want' ? N : S.filter(f => f.fav);
   let m = null;
   main.innerHTML = `<h2>${tr('Моё кино')}</h2><p class="sub" style="margin:4px 0 14px">${S.length ? pl(S.length, 'просмотр', 'просмотра', 'просмотров') : tr('Дневник пока пуст')}</p>
   <div class="foot" style="justify-content:flex-start;gap:10px"><button class="go" data-do="swipe">👆 ${tr('Пополнить свайпами')}</button>${S.length ? `<button class="sec" data-do="export">📤 ${tr('Поделиться')}</button><button class="sec" data-do="stats">📊 ${tr('Статистика')}</button>` : ''}</div>
+  <button class="lists" data-do="lists"><span class="e" aria-hidden="true">🏆</span><span><b>${tr('Подборки')}</b><small>${tr('100 фильмов, которые стоит увидеть, и ещё десятки списков')}</small></span></button>
   <label style="margin-top:14px"><input id="find" type="search" placeholder="${tr('Найти фильм или сериал')}" value="${esc(sq)}" aria-label="${tr('Найти фильм или сериал')}"></label><div id="found"></div>${kinds() ? `<div style="height:12px"></div>${kinds()}` : ''}
   <div class="tiles">${[['seen', tr('Дневник'), '📔', 265, S.length], ['want', tr('Хочу посмотреть'), '🔖', 35, N.length], ['fav', tr('Любимые'), '❤️', 335, S.filter(f => f.fav).length]].map(([k, t, e, h, n]) => `<button style="--h:${h}" data-seg="${k}" aria-pressed="${seg === k}"><b>${n}</b><span><i aria-hidden="true">${e}</i> ${t}</span></button>`).join('')}</div>
   ${seg === 'want' && L.length > 1 ? `<button class="sec" data-do="fromwant">${tr('Подбери из этого под настроение')}</button>` : ''}
-  ${L.map(f => { const h = seg === 'seen' && X.group(f) !== m ? (m = X.group(f), `<h3 class="month">${m}</h3>`) : ''; return h + row(f); }).join('') || `<p class="sub" style="padding:24px 0">${{ seen: kd === 'tv' ? tr('Отметь свайпами, какие сериалы уже смотрел.') : tr('Отметь свайпами, что уже смотрел. За пару минут наберутся десятки фильмов.'), want: tr('Сюда попадут фильмы, которые ты отложишь на потом.'), fav: tr('Открой фильм в дневнике и отметь его любимым.') }[seg]}</p>`}`;
+  ${seg === 'want' && L.length ? queueBox(kd) : L.map(f => { const h = seg === 'seen' && X.group(f) !== m ? (m = X.group(f), `<h3 class="month">${m}</h3>`) : ''; return h + row(f); }).join('') || `<p class="sub" style="padding:24px 0">${{ seen: kd === 'tv' ? tr('Отметь свайпами, какие сериалы уже смотрел.') : tr('Отметь свайпами, что уже смотрел. За пару минут наберутся десятки фильмов.'), want: tr('Сюда попадут фильмы, которые ты отложишь на потом.'), fav: tr('Открой фильм в дневнике и отметь его любимым.') }[seg]}</p>`}${seg === 'want' ? recBox(kd) : ''}`;
   drawFound();
 }
 function drawFound() { const el = $('found'); if (el) el.innerHTML = !sq ? '' : found ? found.map(f => row(f, { seen: '✓', want: '＋' }[(films.get(f.id) || {}).status] || '')).join('') || `<p class="sub" style="padding:12px 0">${tr('Ничего не нашлось')}</p>` : `<p class="sub" style="padding:12px 0">${tr('Ищу…')}</p>`; }
@@ -372,13 +374,79 @@ const aboutUz = id => { if (!uzMemo.has(id)) { const p = api('about/' + (id < 0 
 /* Поиск в браузере: озвучка и «Смотреть» */
 const web = q => { const u = 'https://www.google.com/search?q=' + encodeURIComponent(q); try { tg.openLink(u); } catch { window.open(u, '_blank'); } };
 const watchQ = f => (isTv(f) ? [f.t, f.st === 'now' && f.sn > 1 ? `${tr('сезон')} ${f.sn}` : f.y, tr('сериал смотреть онлайн')] : [f.t, f.y, tr('фильм смотреть онлайн')]).filter(Boolean).join(' ');
+/* ───────── Очередь «Хочу посмотреть» и советы по рейтингу ─────────
+   q: место в очереди. Новое встаёт в конец. Перестановка в «Фильмах» или «Сериалах» не трогает места остальных */
+let qEdit = false, qHot = 0;
+const queue = (k = kd) => list('want').sort((a, b) => (a.q ?? 1e9) - (b.q ?? 1e9) || (a.added || 0) - (b.added || 0)).filter(f => ofKind(f, k));
+function moveQ(id, how, k) {
+  const vis = queue(k), i = vis.findIndex(f => f.id === id), j = how === 'first' ? 0 : i + (how === 'up' ? -1 : 1); if (i < 0 || j < 0 || j >= vis.length) return;
+  vis.splice(j, 0, vis.splice(i, 1)[0]); let n = 0;
+  queue('').map(f => ofKind(f, k) ? vis[n++] : f).forEach((f, at) => { if (f.q !== at + 1) put(f, { q: at + 1 }); });
+  qHot = id; buzz();
+}
+const queueBox = k => { const L = queue(k), e = qEdit && L.length > 1;
+  return `<div class="qh"><h3>${tr('Моя очередь')}</h3>${L.length > 1 ? `<button class="${e ? 'go' : 'sec'}" data-qedit>${e ? tr('Готово') : `↕ ${tr('Изменить порядок')}`}</button>` : ''}</div>${L.map((f, i) => e
+    ? `<div class="qr ed${qHot === f.id ? ' hl' : ''}"><b>${i + 1}</b><span>${isTv(f) ? '📺 ' : ''}${esc(f.t)}</span>${[['first', '⤒', tr('Поставить первым')], ['up', '↑', tr('Выше')], ['down', '↓', tr('Ниже')]].map(([m, s, t]) => `<button data-mv="${m}" data-id="${f.id}" aria-label="${t}: ${esc(f.t)}" title="${t}" ${(m === 'down' ? i === L.length - 1 : !i) ? 'disabled' : ''}>${s}</button>`).join('')}</div>`
+    : `<div class="qr"><b>${i + 1}</b>${row(f)}</div>`).join('')}`; };
+/* Советы: высокая оценка TMDB при большом числе голосов, без того, что уже есть в дневнике, в очереди или отмечено «не смотрел» */
+const RQ = { film: ['discover/movie', 3000], tv: ['discover/tv', 1000] }, recs = { film: { L: [], page: 0 }, tv: { L: [], page: 0 } }; let recN = 6, recBusy = false, recBad = false;
+const recList = k => ['film', 'tv'].filter(x => !k || k === x).flatMap(x => recs[x].L).filter(r => !films.has(r.c.id)).sort((a, b) => b.v - a.v);
+const recBox = k => `<section class="recs"><h3>⭐ ${tr('Советую по рейтингу')}</h3><p class="sub" style="font-size:14px">${tr('Самые высокие оценки зрителей TMDB из того, чего ещё нет в твоём дневнике.')}</p><div id="recs" data-k="${k}">${recRows(k)}</div></section>`;
+function recRows(k) {
+  const A = recList(k), L = A.slice(0, recN); if (!recBusy && !recBad && A.length < recN + 6) loadRecs(k);
+  return L.map(r => `<div class="qr rec">${row(r.c, '★\u00a0' + dec(r.v.toFixed(1)))}<button class="sec" data-addq="${r.c.id}" aria-label="${tr('В очередь')}: ${esc(r.c.t)}">＋</button></div>`).join('') + (recBad ? `<p class="sub">${tr('Нет связи')}. <button class="txt" data-recmore>${tr('Повторить')}</button></p>` : !L.length ? `<p class="sub" style="padding:12px 0">${recBusy ? tr('Загружаю…') : tr('Здесь пока пусто.')}</p>` : A.length > recN || recBusy ? `<button class="sec" style="margin-top:12px" data-recmore>${tr('Показать ещё')}</button>` : '');
+}
+async function loadRecs(k) {
+  recBusy = true; const T0 = ['film', 'tv'].filter(x => (!k || k === x) && recs[x].page < 25);
+  try { await some(T0.map(async x => { const s = recs[x], [path, votes] = RQ[x], p = s.page + 1, r = await tm(path, { sort_by: 'vote_average.desc', 'vote_count.gte': votes, include_adult: false, page: p, ...(x === 'tv' ? { without_genres: T.BAN.join(',') } : {}) });
+    s.page = r.total_pages && p >= r.total_pages ? 99 : p; for (const m of (r.results || []).map(m => x === 'tv' ? T.norm(m) : m)) if (!m.ban && !s.L.some(o => o.c.id === m.id)) s.L.push({ c: card(m), v: m.vote_average }); })); } catch { recBad = true; }
+  recBusy = false; const el = $('recs'); if (el && (T0.length || recBad)) el.innerHTML = recRows(el.dataset.k);
+}
+/* Нажатия, общие для «Моего кино» и списка с главного экрана */
+function wantClick(d, k, redraw) {
+  if ('qedit' in d) { qEdit = !qEdit; qHot = 0; redraw(); return true; }
+  if (d.mv) { moveQ(+d.id, d.mv, k); redraw(); return true; }
+  if (d.addq) { const r = recList('').find(r => r.c.id === +d.addq); if (r) { put(r.c, { status: 'want' }); buzz(); toast(tr('Добавил в конец очереди')); redraw(); } return true; }
+  if ('recmore' in d) { if (recBad) recBad = false; else recN += 6; const el = $('recs'); el.innerHTML = recRows(el.dataset.k); return true; }
+}
+const known2 = id => films.get(id) || (found || []).find(f => f.id === id) || (recList('').find(r => r.c.id === id) || {}).c || layers.map(l => l.find && l.find(id)).find(Boolean);
+/* ───────── Подборки ─────────
+   Состав хранится на телефоне неделю, чтобы список и счёт «посмотрено» не прыгали каждый день */
+const colKey = c => 'col.' + c.id, colOf = c => { const x = ls.get(colKey(c)); return x && x.l === TL ? x : null; };
+async function colLoad(c) {
+  const x = colOf(c); if (x && Date.now() - x.at < 7 * 864e5) return x.L;
+  try { const L = (await C.load(c, tm, T.norm, T.BAN)).map(m => ({ c: card(m), v: m.vote_average })); if (L.length) ls.set(colKey(c), { l: TL, at: Date.now(), L }); return L; } catch (e) { if (x) return x.L; throw e; }
+}
+const isSeen = r => (films.get(r.c.id) || {}).status === 'seen';
+const progress = L => { const n = L.filter(isSeen).length; return `<span class="pg"><i style="width:${100 * n / (L.length || 1)}%"></i></span><small>${tr('Посмотрено')} ${n} ${tr('из')} ${L.length}</small>`; };
+function openLists() {
+  const L = { draw() { paint(`${topBar(tr('Подборки'))}<p class="sub">${tr('Собраны по оценкам зрителей TMDB. Посмотренное отмечается само, по твоему дневнику.')}</p>${C.GROUPS.map(([t, A]) => `<h3 style="margin-top:26px">${t}</h3><div class="cols2">${A.map(c => { const x = colOf(c); return `<button class="${c.n > 30 ? 'big' : ''}" style="--h:${c.h}" data-col="${c.id}"><span class="e" aria-hidden="true">${c.e}</span><b>${esc(c.t)}</b>${x ? progress(x.L) : `<small>${c.tv ? pl(c.n, 'сериал', 'сериала', 'сериалов') : pl(c.n, 'фильм', 'фильма', 'фильмов')}</small>`}</button>`; }).join('')}</div>`).join('')}`); },
+    click(b) { if (b.dataset.col) { L.y = over.scrollTop; openList(C.ALL.find(c => c.id === b.dataset.col)); } } };
+  open(L);
+}
+function openList(c) {
+  let A = null, bad = false, hide = false;
+  const L = { find: id => (A || []).map(r => r.c).find(f => f.id === id), draw() {
+    const V = (A || []).map((r, i) => [r, i + 1]).filter(([r]) => !hide || !isSeen(r));
+    paint(`${topBar(c.e + ' ' + c.t)}${A && A.length ? `<div class="pgb">${progress(A)}</div>${A.some(isSeen) ? `<button class="tog" data-hide aria-pressed="${hide}">${tr('Скрыть просмотренные')}</button>` : ''}<p class="sub" style="font-size:14px;margin:10px 0">${tr('Отметь, что уже смотрел, или добавь в очередь.')}</p>${V.map(([r, i]) => { const f = films.get(r.c.id) || {}, s = f.status; return `<div class="qr li${s === 'seen' ? ' done' : ''}"><b>${i}</b>${row(r.c, '★\u00a0' + dec(r.v.toFixed(1)))}<button class="${s === 'seen' ? 'seen' : 'sec'}" data-cs="${r.c.id}" aria-pressed="${s === 'seen'}">👁 ${s === 'seen' ? tr('Смотрел ✓') : tr('Смотрел')}</button><button class="${s === 'want' ? 'want' : 'sec'}" data-cw="${r.c.id}" aria-pressed="${s === 'want'}" ${s === 'seen' ? 'disabled' : ''}>${s === 'want' ? `✓ ${tr('В очереди')}` : `＋ ${tr('В очередь')}`}</button></div>`; }).join('') || `<p class="sub">${tr('Всё из этой подборки просмотрено.')}</p>`}`
+      : bad ? `<p class="load">${tr('Нет связи')}. <button class="txt" data-re2>${tr('Повторить')}</button></p>` : `<p class="load">${A ? tr('Здесь пока пусто.') : tr('Собираю подборку…')}</p>`}`); },
+    keepY() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
+    click(b) { const d = b.dataset, id = +(d.cs || d.cw), r = id && A.find(r => r.c.id === id), f = r && films.get(id);
+      if ('hide' in d) { hide = !hide; return L.keepY(); }
+      if ('re2' in d) return load();
+      if (d.cs) { if (f && f.status === 'seen') { if (f.rating || f.review || f.note || f.date || f.fav || f.st) { L.y = over.scrollTop; return openFilm(f); } put(f, { status: null }); } else put(r.c, { status: 'seen', hide: null }); }
+      else if (d.cw) put(r.c, { status: f && f.status === 'want' ? null : 'want', hide: null }); else return;
+      buzz(); L.keepY(); } };
+  async function load() { bad = false; A = null; L.draw(); try { A = await colLoad(c); } catch { bad = true; } if (layers[layers.length - 1] === L) L.draw(); }
+  open(L); load();
+}
 /* Список «Хочу посмотреть» с главного экрана: сразу фильмы, подбор по настроению отдельной кнопкой */
 function openWant() {
-  let k = '';
-  open({ draw() { const A = list('want'), L = A.filter(f => ofKind(f, k)).sort((a, b) => (b.added || 0) - (a.added || 0)), mix = A.some(isTv) && !A.every(isTv);
+  let k = ''; recN = 6; qEdit = false;
+  open({ draw() { const A = list('want'), L = queue(k), mix = A.some(isTv) && !A.every(isTv);
     paint(`${topBar(tr('Хочу посмотреть'))}${L.length ? `<p class="sub">${tr('Нажми на название, чтобы открыть карточку.')}</p>` : `<p class="sub">${tr('Здесь пока пусто.')}</p>`}
-    ${L.length > 1 ? `<button class="go wide" style="margin:14px 0 4px" data-mood>${tr('Не могу выбрать, подбери под настроение')}</button><p class="sub" style="font-size:14px;margin-bottom:14px">${tr('Задам вопросы о вечере, не больше 17, и выберу только из этого списка.')}</p>` : ''}${mix ? kinds(k) : ''}${L.map(f => row(f)).join('')}`); },
-  click(b) { if (b.dataset.kd != null) { k = b.dataset.kd; return this.draw(); } if ('mood' in b.dataset) { back(); startQuiz('eve', 'want', k); } } });
+    ${L.length > 1 ? `<button class="go wide" style="margin:14px 0 4px" data-mood>${tr('Не могу выбрать, подбери под настроение')}</button><p class="sub" style="font-size:14px;margin-bottom:14px">${tr('Задам вопросы о вечере, не больше 17, и выберу только из этого списка.')}</p>` : ''}${mix ? kinds(k) : ''}${L.length ? queueBox(k) : ''}${recBox(k)}`); },
+  click(b) { if (b.dataset.kd != null) { k = b.dataset.kd; return this.draw(); } if (wantClick(b.dataset, k, () => { const y = over.scrollTop; this.draw(); over.scrollTop = y; })) return; if ('mood' in b.dataset) { back(); startQuiz('eve', 'want', k); } } });
 }
 /* ───────── Карточка фильма или сериала ───────── */
 function openFilm(base) {
@@ -516,7 +584,7 @@ function openExport() {
 const goBack = () => { const l = layers[layers.length - 1]; if (l) { if (!(l.back && l.back())) back(); } else if (tab === 'pick' && quiz && !result && quiz.undo.length) undoQuiz(); };
 document.addEventListener('change', e => { const l = layers[layers.length - 1]; if (l && l.change) l.change(e.target); if (e.target.id === 'city') { me.city = e.target.value; saveMe(); } });
 over.addEventListener('input', e => { const l = layers[layers.length - 1]; if (l && l.input) l.input(e.target); });
-over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); const l = layers[layers.length - 1]; if (b.dataset.open) { l.y = over.scrollTop; return openFilm(films.get(+b.dataset.open)); } if (l && l.click) l.click(b); });
+over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); const l = layers[layers.length - 1]; if (b.dataset.open) { l.y = over.scrollTop; return openFilm(known2(+b.dataset.open)); } if (l && l.click) l.click(b); });
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; wipe = false; if (tab === 'mine') { sq = ''; found = null; } draw(); window.scrollTo(0, 0); });
 main.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, k = d.do;
@@ -535,8 +603,9 @@ main.addEventListener('click', async e => {
     b.disabled = false; return;
   }
   if (d.kd != null) { kd = d.kd; found = null; const y = window.scrollY; draw(); window.scrollTo(0, y); if (sq) $('find').dispatchEvent(new Event('input', { bubbles: true })); return; }
-  if (d.seg) { seg = d.seg; return draw(); }
-  if (d.open) { const id = +d.open; return openFilm(films.get(id) || (found || []).find(f => f.id === id)); }
+  if (d.seg) { seg = d.seg; qEdit = false; return draw(); }
+  if (d.open) return openFilm(known2(+d.open));
+  if (wantClick(d, kd, () => { const y = window.scrollY; draw(); window.scrollTo(0, y); })) return;
   if (d.self != null) { W.tellType(me, d.self); saveMe(); const y = window.scrollY; draw(); window.scrollTo(0, y); return; }
   if (d.film) return openFilm(result.picks[+d.film].card);
   if (d.watch) return web(watchQ(result.picks[+d.watch].card));
@@ -546,6 +615,7 @@ main.addEventListener('click', async e => {
   if (d.not) { ev('not', +d.not); const p = result.picks[+d.not]; W.rate(me, { id: p.card.id, x: p.x }, 'no', { phi: p.phi }, result.mood); saveMe(); const f = films.get(p.card.id); put(p.card, { status: f && f.status === 'seen' ? 'seen' : 'no', hide: true }); toast(tr('Учёл, похожие опустятся ниже')); return draw(); }
   if (k === 'start') return startQuiz('eve');
   if (k === 'wantlist') return openWant();
+  if (k === 'lists') return openLists();
   if (k === 'fromwant') { if (!known()) toast(tr('Сначала короткое знакомство')); return startQuiz('eve', 'want', kd); }
   if (k === 'more') return startQuiz('more');
   if (k === 'undo') return undoQuiz();
