@@ -184,6 +184,21 @@ async function api(req, env, u, path) {
   return json({ error: 'not found' }, 404);
 }
 
+/* Связь бота с сервером. У нового адреса workers.dev Telegram иногда не находит IP, тогда подсказываем его сами */
+async function hook(env, origin) {
+  const q = { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'] };
+  const a = await tg(env, 'setWebhook', q);
+  if (a.ok || !/resolve host/i.test(a.description || '')) return a;
+  const d = await fetch(`https://cloudflare-dns.com/dns-query?type=A&name=${new URL(origin).hostname}`, { headers: { Accept: 'application/dns-json' } }).then(r => r.json()).catch(() => ({}));
+  const ip = ((d.Answer || []).find(x => x.type === 1) || {}).data;
+  return ip ? tg(env, 'setWebhook', { ...q, ip_address: ip }) : a;
+}
+/* Если связь пропала или сбоит, сервер восстанавливает её сам */
+async function healHook(env) {
+  const i = await tg(env, 'getWebhookInfo', {}), r = i.result || {};
+  if (i.ok && (r.url !== env.SELF_URL + '/bot' || now() - (r.last_error_date || 0) < 1200)) await hook(env, env.SELF_URL);
+}
+
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
 async function setup(env, origin) {
   const L = [], ok = (n, v, h) => { L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`); return v; };
@@ -201,7 +216,7 @@ async function setup(env, origin) {
     const me = await tg(env, 'getMe', {});
     if (!ok('Токен бота', me.ok, 'не подошёл, скопируй его из BotFather заново')) return;
     ok('Имя бота', me.result.username === env.BOT_NAME, `токен от другого бота: @${me.result.username}`);
-    const a = await tg(env, 'setWebhook', { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'] });
+    const a = await hook(env, origin);
     ok('Связь бота с сервером', a.ok, a.description);
     const b = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Кино', web_app: { url: env.APP_URL } } });
     ok('Кнопка приложения', b.ok, b.description);
@@ -213,7 +228,7 @@ async function setup(env, origin) {
 }
 
 /* Лишний пробел или перенос строки при вставке ключа не должен ничего ломать */
-const DEFAULTS = { APP_URL: 'https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/', BOT_NAME: 'watchmood_app_bot' };   // если переменные случайно удалили в панели
+const DEFAULTS = { APP_URL: 'https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/', BOT_NAME: 'watchmood_app_bot', SELF_URL: 'https://watchmood.mukhammaddiorakhmadjonov.workers.dev' };   // если переменные случайно удалили в панели
 const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= DEFAULTS[k]; for (const k of ['BOT_TOKEN', 'TMDB_TOKEN']) if (typeof e[k] === 'string') e[k] = e[k].trim(); return e; };
 
 export default {
@@ -240,5 +255,5 @@ export default {
     res.headers.set('Access-Control-Max-Age', '86400');
     return res;
   },
-  async scheduled(_, env, c) { c.waitUntil(sendAsks(clean(env))); }
+  async scheduled(_, env, c) { const e = clean(env); c.waitUntil(healHook(e).catch(x => console.error('hook', x)).then(() => sendAsks(e))); }
 };
