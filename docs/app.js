@@ -541,12 +541,22 @@ async function retitle() {
   for (const m of await some(old.map(f => detail(f.id)))) { const f = films.get(m.id); if (f) put(f, { t: m.title || f.t, l: TL }); }
   if (!layers.length && tab === 'mine') draw();
 }
+/* Обновления доходят сразу: телефон держит старую страницу до 10 минут, поэтому сверяем номер версии мимо кэша.
+   Метка r не даёт перезагружаться по кругу; хвост адреса (#…) нужен Telegram */
+const VER = +(/app\.js\?v=(\d+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src) || [])[1] || 0;
+const newer = async () => { try { const n = +(/app\.js\?v=(\d+)/.exec(await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text()) || [])[1]; return n > VER && +new URLSearchParams(location.search).get('r') !== n ? n : 0; } catch { return 0; } };
+const update = n => { if (n) location.replace(location.pathname + '?r=' + n + location.hash); return !!n; };
+const calm = n => !quiz && !layers.length && update(n);   // посреди вопросов или открытой карточки не дёргаем
+document.addEventListener('visibilitychange', () => { if (!document.hidden) newer().then(calm); });
 async function boot() {
+  const N = newer();
   if (!tg || !tg.initData) { main.innerHTML = `<div class="hero"><h2>WatchMood ${tr('живёт в Telegram')}</h2><p>${tr('Открой бота и нажми кнопку «WatchMood».')}</p><a class="go" style="text-align:center;text-decoration:none" href="https://t.me/watchmood_app_bot">${tr('Открыть бота')}</a></div>`; return; }
   try { tg.ready(); tg.expand(); tg.setHeaderColor('#0b0b0c'); tg.setBackgroundColor('#0b0b0c'); tg.disableVerticalSwipes && tg.disableVerticalSwipes(); tg.BackButton.onClick(goBack); } catch {}
   if (!API) { main.innerHTML = `<div class="hero"><h2>${tr('Почти готово')}</h2><p>${tr('Осталось подключить сервер.')}</p></div>`; return; }
   const L = ls.get('me'); dirty = ls.get('dirty', dirty); films = new Map(ls.get('films', []).map(f => [f.id, f]));
   let srv = null; try { srv = await api('me'); } catch (e) { console.error(e); if (e.status === 401) { main.innerHTML = `<div class="hero"><h2>${tr('Открой приложение заново')}</h2><p>${tr('Закрой его и нажми кнопку «WatchMood» в чате с ботом.')}</p></div>`; return; } }
+  if (update(await Promise.race([N, new Promise(r => setTimeout(r, 1500, 0))]))) return;
+  N.then(calm);
   if (srv) {
     const mine = new Map(dirty.films.map(i => [i, films.get(i)])); films = new Map(srv.films.map(f => [f.id, f]));
     for (const [i, f] of mine) f ? films.set(i, f) : films.delete(i);

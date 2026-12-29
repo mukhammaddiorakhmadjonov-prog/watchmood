@@ -10,7 +10,7 @@
   "ai": { "binding": "AI" },
   "triggers": { "crons": ["*/10 * * * *"] },
   "vars": {
-    "APP_URL": "https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/",
+    "APP_URL": "https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/?v=8",
     "BOT_NAME": "watchmood_app_bot"
   }
   // Секреты BOT_TOKEN и TMDB_TOKEN задаются только в панели Cloudflare

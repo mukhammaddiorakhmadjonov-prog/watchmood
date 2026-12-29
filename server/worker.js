@@ -293,7 +293,7 @@ async function setup(env, origin, uz) {
 }
 
 /* Лишний пробел или перенос строки при вставке ключа не должен ничего ломать */
-const DEFAULTS = { APP_URL: 'https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/', BOT_NAME: 'watchmood_app_bot', SELF_URL: 'https://watchmood.mukhammaddiorakhmadjonov.workers.dev' };   // если переменные случайно удалили в панели
+const DEFAULTS = { APP_URL: 'https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/?v=8', BOT_NAME: 'watchmood_app_bot', SELF_URL: 'https://watchmood.mukhammaddiorakhmadjonov.workers.dev' };   // если переменные случайно удалили в панели
 const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= DEFAULTS[k]; for (const k of ['BOT_TOKEN', 'TMDB_TOKEN']) if (typeof e[k] === 'string') e[k] = e[k].trim(); return e; };
 
 export default {
