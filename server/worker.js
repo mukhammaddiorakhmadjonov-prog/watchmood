@@ -1,6 +1,7 @@
 /* Сервер WatchMood (Cloudflare Workers + D1).
    Секреты: BOT_TOKEN (от @BotFather), TMDB_TOKEN (API Read Access Token).
    Алгоритм считается на телефоне, здесь только вход, хранение, TMDB и бот. */
+import { LANGS, TEXT, langOf } from './texts.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
   const k = await crypto.subtle.importKey('raw', typeof key === 'string' ? enc.encode(key) : key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -20,7 +21,9 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS asks_due ON asks(state, due)`
 ];
 let ready = null;
-const schema = db => ready ||= db.batch(SCHEMA.map(s => db.prepare(s))).catch(e => { ready = null; throw e; });
+/* Язык добавлен позже: в старой базе колонки ещё нет */
+const upgrade = async db => { try { await db.prepare('SELECT lang FROM users LIMIT 1').first(); } catch { await db.prepare('ALTER TABLE users ADD COLUMN lang TEXT').run(); } };
+const schema = db => ready ||= db.batch(SCHEMA.map(s => db.prepare(s))).then(() => upgrade(db)).catch(e => { ready = null; throw e; });
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 async function ensureUser(db, u, ref) {
   await db.prepare('INSERT INTO users(id,name,created,code,ref) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
@@ -46,12 +49,13 @@ const tg = async (env, method, body) => {
   return r.json().catch(() => ({ ok: false, error_code: r.status }));
 };
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-const openBtn = (env, text = 'Открыть WatchMood') => ({ inline_keyboard: [[{ text, web_app: { url: env.APP_URL } }]] });
+const openBtn = (env, text) => ({ inline_keyboard: [[{ text, web_app: { url: env.APP_URL } }]] });
 const hookSecret = async env => hex(await hmac(env.BOT_TOKEN, 'webhook'));
-const ASK = f => ({ inline_keyboard: [
-  [{ text: 'В точку', callback_data: `a:hit:${f}` }, { text: 'Не моё', callback_data: `a:no:${f}` }],
-  [{ text: 'Хороший, но не под настроение', callback_data: `a:later:${f}` }],
-  [{ text: 'Не посмотрел', callback_data: `a:skip:${f}` }]] });
+const ASK = (f, T) => ({ inline_keyboard: [
+  [{ text: T.hit, callback_data: `a:hit:${f}` }, { text: T.no, callback_data: `a:no:${f}` }],
+  [{ text: T.later, callback_data: `a:later:${f}` }],
+  [{ text: T.skip, callback_data: `a:skip:${f}` }]] });
+const userText = async (db, u) => { const r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(u.id).first(); return TEXT[langOf(r && r.lang, u.language_code)]; };
 const STARS = f => ({ inline_keyboard: [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]].map(r => r.map(n => ({ text: String(n), callback_data: `r:${n}:${f}` }))) });
 
 async function putSeen(db, user, film, patch, base = {}) {
@@ -65,9 +69,8 @@ async function onUpdate(env, up) {
   if (m && m.chat.type === 'private') {
     const ref = /^\/start ([a-z0-9]{8})$/.exec(m.text || '');
     await ensureUser(db, m.from, ref && ref[1]);
-    await tg(env, 'sendMessage', { chat_id: m.chat.id, reply_markup: openBtn(env), text: /^\/start/.test(m.text || '')
-      ? 'Привет! Я подбираю фильм под твой характер и сегодняшнее настроение и веду твой кинодневник.\n\nПри первом запуске будет 25 быстрых вопросов о тебе. Это один раз, дальше я тебя помню.'
-      : 'Подбор и дневник живут в приложении, открывай.' });
+    const T = await userText(db, m.from);
+    await tg(env, 'sendMessage', { chat_id: m.chat.id, reply_markup: openBtn(env, T.open), text: /^\/start/.test(m.text || '') ? T.hi : T.live });
   }
   if (!q || !q.message) return;
   const [kind, val, id] = String(q.data).split(':'), film = Number(id), user = q.from.id;
@@ -75,29 +78,29 @@ async function onUpdate(env, up) {
   const ask = await db.prepare('SELECT * FROM asks WHERE user=? AND film=?').bind(user, film).first();
   await tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
   if (!ask) return;
-  const t = esc(ask.title);
+  const t = esc(ask.title), T = await userText(db, q.from);
   if (kind === 'a' && ask.state === 'sent') {
     if (val === 'skip') {
       await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(user, film).run();
-      return tg(env, 'editMessageText', { ...at, text: `«${t}» подождёт. В дневник не добавил.`, parse_mode: 'HTML', reply_markup: openBtn(env, 'Подобрать другой') });
+      return tg(env, 'editMessageText', { ...at, text: T.skipped(t), parse_mode: 'HTML', reply_markup: openBtn(env, T.other) });
     }
     if (!['hit', 'no', 'later'].includes(val)) return;
     await db.prepare('UPDATE asks SET state=? WHERE user=? AND film=?').bind(val, user, film).run();
     await putSeen(db, user, film, { date: ask.day }, JSON.parse(ask.payload).card);
-    return tg(env, 'editMessageText', { ...at, text: `Запомнил, «${t}» уже в дневнике. Какая оценка?`, parse_mode: 'HTML', reply_markup: STARS(film) });
+    return tg(env, 'editMessageText', { ...at, text: T.saved(t), parse_mode: 'HTML', reply_markup: STARS(film) });
   }
   if (kind === 'r' && Number(val) >= 1 && Number(val) <= 10) {
     await putSeen(db, user, film, { rating: Number(val) });
-    return tg(env, 'editMessageText', { ...at, text: `«${t}»: ${Number(val)}/10. Отзыв можно добавить в дневнике.`, parse_mode: 'HTML', reply_markup: openBtn(env, 'Открыть дневник') });
+    return tg(env, 'editMessageText', { ...at, text: T.rated(t, Number(val)), parse_mode: 'HTML', reply_markup: openBtn(env, T.diary) });
   }
 }
 /* Каждые 10 минут: «Как фильм?» тем, у кого подошло время */
 async function sendAsks(env) {
   await schema(env.DB);
-  const { results } = await env.DB.prepare(`SELECT user,film,title FROM asks WHERE state='wait' AND due<=? ORDER BY due LIMIT 40`).bind(now()).all();
+  const { results } = await env.DB.prepare(`SELECT user,film,title,(SELECT lang FROM users WHERE id=asks.user) lang FROM asks WHERE state='wait' AND due<=? ORDER BY due LIMIT 40`).bind(now()).all();
   const done = [];
   for (const a of results) {
-    const r = await tg(env, 'sendMessage', { chat_id: a.user, text: `Как тебе «${esc(a.title)}»?`, parse_mode: 'HTML', reply_markup: ASK(a.film) });
+    const T = TEXT[langOf(a.lang)], r = await tg(env, 'sendMessage', { chat_id: a.user, text: T.ask(esc(a.title)), parse_mode: 'HTML', reply_markup: ASK(a.film, T) });
     if (r.ok) done.push(env.DB.prepare(`UPDATE asks SET state='sent' WHERE user=? AND film=?`).bind(a.user, a.film));
     else if ([400, 403].includes(r.error_code)) done.push(env.DB.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(a.user, a.film));
     else break;   // лимит Telegram или сбой: попробуем через 10 минут
@@ -141,6 +144,7 @@ async function api(req, env, u, path) {
       const s = JSON.stringify(b.profile); if (s.length > 300000) return json({ error: 'size' }, 413);
       q.push(db.prepare('UPDATE users SET profile=?,profile_at=? WHERE id=? AND profile_at<=?').bind(s, Number(b.profileAt) || 0, id, Number(b.profileAt) || 0));
     }
+    if (LANGS.includes(b.lang)) q.push(db.prepare('UPDATE users SET lang=? WHERE id=? AND lang IS NOT ?').bind(b.lang, id, b.lang));
     for (const f of (b.films || []).slice(0, 60)) {
       if (!Number.isSafeInteger(f.id)) continue;
       if (!STATUS.includes(f.status)) { q.push(db.prepare('DELETE FROM films WHERE user=? AND film=?').bind(id, f.id)); continue; }
@@ -220,9 +224,10 @@ async function setup(env, origin) {
     ok('Имя бота', me.result.username === env.BOT_NAME, `токен от другого бота: @${me.result.username}`);
     const a = await hook(env, origin);
     ok('Связь бота с сервером', a.ok, a.description);
-    const b = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Кино', web_app: { url: env.APP_URL } } });
+    const b = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'WatchMood', web_app: { url: env.APP_URL } } });
     ok('Кнопка приложения', b.ok, b.description);
-    await tg(env, 'setMyDescription', { description: 'Подберу фильм под твой характер и настроение и сохраню всё, что ты посмотрел.' });
+    await tg(env, 'setMyDescription', { description: TEXT.ru.about });
+    for (const l of ['uz', 'en']) await tg(env, 'setMyDescription', { description: TEXT[l].about, language_code: l });
   });
   /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
   if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));

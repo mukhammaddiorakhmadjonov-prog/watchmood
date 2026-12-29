@@ -2,19 +2,19 @@
 (function () {
 'use strict';
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-const pl = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
-const MON = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-const month = d => d ? MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : 'Когда-то';
+const { tr, pl, dec } = window.WMI18n;
+const MON = [tr('Январь'),tr('Февраль'),tr('Март'),tr('Апрель'),tr('Май'),tr('Июнь'),tr('Июль'),tr('Август'),tr('Сентябрь'),tr('Октябрь'),tr('Ноябрь'),tr('Декабрь')];
+const month = d => d ? MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : tr('Когда-то');
 const order = L => [...L].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.added || 0) - (a.added || 0));
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
 /* o = {rating, review, note, top, head, link} */
 function head(L, o) {
-  const r = L.filter(f => f.rating), avg = r.length ? (r.reduce((s, f) => s + f.rating, 0) / r.length).toFixed(1).replace('.', ',') : '';
-  return pl(L.length, 'фильм', 'фильма', 'фильмов') + (o.rating && avg ? ', средняя оценка ' + avg : '');
+  const r = L.filter(f => f.rating), avg = r.length ? (r.reduce((s, f) => s + f.rating, 0) / r.length).toFixed(1) : '';
+  return pl(L.length, 'фильм', 'фильма', 'фильмов') + (o.rating && avg ? `, ${tr('средняя оценка')} ` + dec(avg) : '');
 }
 const pickTop = (L, n) => [...L].sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0)).slice(0, n);
 function text(all, o) {
-  const L = o.top ? pickTop(all, 20) : order(all), out = [`🎬 <b>${esc(o.head)}</b>\n${o.top ? 'Лучшие ' + L.length + ' из: ' : ''}${head(all, o)}`];
+  const L = o.top ? pickTop(all, 20) : order(all), out = [`🎬 <b>${esc(o.head)}</b>\n${o.top ? `${tr('Лучшие')} ` + L.length + ` ${tr('из:')} ` : ''}${head(all, o)}`];
   let m = null;
   for (const f of L) {
     let s = '';
@@ -24,7 +24,7 @@ function text(all, o) {
     if (o.note && f.note) s += `\n${esc(cut(f.note, 500))}`;
     out.push(s);
   }
-  const tail = `\nПодбери фильм под своё настроение: ${o.link}`, parts = [];
+  const tail = `\n${tr('Подбери фильм под своё настроение:')} ${o.link}`, parts = [];
   let cur = '';
   for (const s of [...out, tail]) { if (cur && cur.length + s.length > 3900) { parts.push(cur); cur = s.trimStart(); } else cur += (cur ? '\n' : '') + s; }
   parts.push(cur);
@@ -32,7 +32,7 @@ function text(all, o) {
 }
 function csv(all, o) {
   const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const cols = [['tmdbID', f => f.id], ['Title', f => f.o || f.t], ['TitleRu', f => f.t], ['Year', f => f.y], ['WatchedDate', f => f.date], ['Rewatch', f => f.re ? 'true' : '']];
+  const cols = [['tmdbID', f => f.id], ['Title', f => f.o || f.t], ['TitleLocal', f => f.t], ['Year', f => f.y], ['WatchedDate', f => f.date], ['Rewatch', f => f.re ? 'true' : '']];
   if (o.rating) cols.push(['Rating10', f => f.rating]);
   if (o.review) cols.push(['Review', f => f.review]);
   if (o.note) cols.push(['Comment', f => f.note], ['With', f => f.with]);
@@ -90,5 +90,5 @@ async function pdf(all, o, onStep) {
   put(`xref\n0 ${N}\n0000000000 65535 f \n` + Array.from({ length: N - 1 }, (_, i) => String(pos[i + 1]).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<</Size ${N}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
   return new Blob(out, { type: 'application/pdf' });
 }
-window.WMExport = { text, csv, pdf, month, order, pl };
+window.WMExport = { text, csv, pdf, month, order };
 })();
