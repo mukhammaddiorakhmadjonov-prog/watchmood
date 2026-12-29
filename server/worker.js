@@ -1,0 +1,233 @@
+/* Сервер WatchMood (Cloudflare Workers + D1).
+   Секреты: BOT_TOKEN (от @BotFather), TMDB_TOKEN (API Read Access Token).
+   Алгоритм считается на телефоне, здесь только вход, хранение, TMDB и бот. */
+const enc = new TextEncoder();
+const hmac = async (key, text) => {
+  const k = await crypto.subtle.importKey('raw', typeof key === 'string' ? enc.encode(key) : key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(text)));
+};
+const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+const same = (a, b) => { if (typeof a !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+const now = () => Math.floor(Date.now() / 1000);
+const DAY = 86400;
+
+/* ── База ── */
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, created INTEGER, code TEXT UNIQUE, ref TEXT, profile TEXT, profile_at INTEGER DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS users_ref ON users(ref)`,
+  `CREATE TABLE IF NOT EXISTS films(user INTEGER, film INTEGER, status TEXT, data TEXT, updated INTEGER, PRIMARY KEY(user, film)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS asks(user INTEGER, film INTEGER, title TEXT, day TEXT, due INTEGER, state TEXT, payload TEXT, PRIMARY KEY(user, film)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS asks_due ON asks(state, due)`
+];
+let ready = null;
+const schema = db => ready ||= db.batch(SCHEMA.map(s => db.prepare(s))).catch(e => { ready = null; throw e; });
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
+async function ensureUser(db, u, ref) {
+  await db.prepare('INSERT INTO users(id,name,created,code,ref) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
+    .bind(u.id, String(u.first_name || '').slice(0, 80), now(), newCode(), ref || null).run();
+}
+
+/* ── Вход: подпись Telegram, https://core.telegram.org/bots/webapps ── */
+async function auth(req, env) {
+  const raw = (req.headers.get('Authorization') || '').replace(/^tma /, '');
+  if (!raw || raw.length > 8192) return null;
+  const p = new URLSearchParams(raw), hash = p.get('hash'); p.delete('hash');
+  const text = [...p].map(([k, v]) => `${k}=${v}`).sort().join('\n');
+  if (!same(hash, hex(await hmac(await hmac('WebAppData', env.BOT_TOKEN), text)))) return null;
+  const age = now() - Number(p.get('auth_date'));
+  if (!(age < DAY)) return null;
+  try { const u = JSON.parse(p.get('user')); return Number.isSafeInteger(u.id) ? u : null; } catch { return null; }
+}
+
+/* ── Бот ── */
+const tg = async (env, method, body) => {
+  const form = body instanceof FormData;
+  const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, { method: 'POST', headers: form ? {} : { 'Content-Type': 'application/json' }, body: form ? body : JSON.stringify(body) });
+  return r.json().catch(() => ({ ok: false, error_code: r.status }));
+};
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const openBtn = (env, text = 'Открыть WatchMood') => ({ inline_keyboard: [[{ text, web_app: { url: env.APP_URL } }]] });
+const hookSecret = async env => hex(await hmac(env.BOT_TOKEN, 'webhook'));
+const ASK = f => ({ inline_keyboard: [
+  [{ text: 'В точку', callback_data: `a:hit:${f}` }, { text: 'Не моё', callback_data: `a:no:${f}` }],
+  [{ text: 'Хороший, но не под настроение', callback_data: `a:later:${f}` }],
+  [{ text: 'Не посмотрел', callback_data: `a:skip:${f}` }]] });
+const STARS = f => ({ inline_keyboard: [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]].map(r => r.map(n => ({ text: String(n), callback_data: `r:${n}:${f}` }))) });
+
+async function putSeen(db, user, film, patch, base = {}) {
+  const row = await db.prepare('SELECT data FROM films WHERE user=? AND film=?').bind(user, film).first();
+  const data = { ...base, ...(row ? JSON.parse(row.data) : {}), ...patch };
+  await db.prepare(`INSERT INTO films(user,film,status,data,updated) VALUES(?,?,'seen',?,?) ON CONFLICT(user,film) DO UPDATE SET status='seen',data=excluded.data,updated=excluded.updated`)
+    .bind(user, film, JSON.stringify(data), now()).run();
+}
+async function onUpdate(env, up) {
+  const db = env.DB, m = up.message, q = up.callback_query;
+  if (m && m.chat.type === 'private') {
+    const ref = /^\/start ([a-z0-9]{8})$/.exec(m.text || '');
+    await ensureUser(db, m.from, ref && ref[1]);
+    await tg(env, 'sendMessage', { chat_id: m.chat.id, reply_markup: openBtn(env), text: /^\/start/.test(m.text || '')
+      ? 'Привет! Я подбираю фильм под твой характер и сегодняшнее настроение и веду твой кинодневник.\n\nПри первом запуске будет 25 быстрых вопросов о тебе. Это один раз, дальше я тебя помню.'
+      : 'Подбор и дневник живут в приложении, открывай.' });
+  }
+  if (!q || !q.message) return;
+  const [kind, val, id] = String(q.data).split(':'), film = Number(id), user = q.from.id;
+  const at = { chat_id: q.message.chat.id, message_id: q.message.message_id };
+  const ask = await db.prepare('SELECT * FROM asks WHERE user=? AND film=?').bind(user, film).first();
+  await tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
+  if (!ask) return;
+  const t = esc(ask.title);
+  if (kind === 'a' && ask.state === 'sent') {
+    if (val === 'skip') {
+      await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(user, film).run();
+      return tg(env, 'editMessageText', { ...at, text: `«${t}» подождёт. В дневник не добавил.`, parse_mode: 'HTML', reply_markup: openBtn(env, 'Подобрать другой') });
+    }
+    if (!['hit', 'no', 'later'].includes(val)) return;
+    await db.prepare('UPDATE asks SET state=? WHERE user=? AND film=?').bind(val, user, film).run();
+    await putSeen(db, user, film, { date: ask.day }, JSON.parse(ask.payload).card);
+    return tg(env, 'editMessageText', { ...at, text: `Запомнил, «${t}» уже в дневнике. Какая оценка?`, parse_mode: 'HTML', reply_markup: STARS(film) });
+  }
+  if (kind === 'r' && Number(val) >= 1 && Number(val) <= 10) {
+    await putSeen(db, user, film, { rating: Number(val) });
+    return tg(env, 'editMessageText', { ...at, text: `«${t}»: ${Number(val)}/10. Отзыв можно добавить в дневнике.`, parse_mode: 'HTML', reply_markup: openBtn(env, 'Открыть дневник') });
+  }
+}
+/* Каждые 10 минут: «Как фильм?» тем, у кого подошло время */
+async function sendAsks(env) {
+  await schema(env.DB);
+  const { results } = await env.DB.prepare(`SELECT user,film,title FROM asks WHERE state='wait' AND due<=? ORDER BY due LIMIT 40`).bind(now()).all();
+  const done = [];
+  for (const a of results) {
+    const r = await tg(env, 'sendMessage', { chat_id: a.user, text: `Как тебе «${esc(a.title)}»?`, parse_mode: 'HTML', reply_markup: ASK(a.film) });
+    if (r.ok) done.push(env.DB.prepare(`UPDATE asks SET state='sent' WHERE user=? AND film=?`).bind(a.user, a.film));
+    else if ([400, 403].includes(r.error_code)) done.push(env.DB.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(a.user, a.film));
+    else break;   // лимит Telegram или сбой: попробуем через 10 минут
+  }
+  done.push(env.DB.prepare(`DELETE FROM asks WHERE state IN ('done','sent') AND due<?`).bind(now() - 30 * DAY));
+  await env.DB.batch(done);
+}
+
+/* ── TMDB: только нужные адреса, ключ остаётся здесь ── */
+const TMDB_OK = /^(discover\/movie|trending\/movie\/(day|week)|search\/(movie|person)|movie\/\d{1,9}(\/recommendations)?)$/;
+async function tmdb(env, path, search) {
+  if (!TMDB_OK.test(path)) return json({ error: 'path' }, 404);
+  const r = await fetch(`https://api.themoviedb.org/3/${path}${search}`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' },
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': path.startsWith('movie') ? 7 * DAY : 3600, '400-599': 0 } } });
+  return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': r.ok ? 'private, max-age=3600' : 'no-store' } });
+}
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+/* ── API приложения ── */
+const STATUS = ['seen', 'want', 'no'];
+async function api(req, env, u, path) {
+  const db = env.DB, id = u.id;
+  if (path === 'me' && req.method === 'GET') {
+    await ensureUser(db, u);
+    const [me, films, asks] = await db.batch([
+      db.prepare('SELECT code,profile,profile_at,(SELECT COUNT(*) FROM users r WHERE r.ref=users.code) invited FROM users WHERE id=?').bind(id),
+      db.prepare('SELECT film,status,data FROM films WHERE user=?').bind(id),
+      db.prepare(`SELECT film,state,payload FROM asks WHERE user=? AND state IN ('hit','no','later')`).bind(id)]);
+    const x = me.results[0];
+    return json({ code: x.code, invited: x.invited, profile: x.profile && JSON.parse(x.profile), profileAt: x.profile_at, bot: env.BOT_NAME,
+      films: films.results.map(f => ({ id: f.film, status: f.status, ...JSON.parse(f.data) })), answers: asks.results.map(a => ({ film: a.film, kind: a.state, ...JSON.parse(a.payload) })) });
+  }
+  if (path === 'me' && req.method === 'DELETE') {
+    await db.batch(['DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
+    return json({ ok: true });
+  }
+  if (path === 'sync' && req.method === 'POST') {
+    const b = await req.json(), q = [];
+    await ensureUser(db, u);
+    if (b.profile) {
+      const s = JSON.stringify(b.profile); if (s.length > 300000) return json({ error: 'size' }, 413);
+      q.push(db.prepare('UPDATE users SET profile=?,profile_at=? WHERE id=? AND profile_at<=?').bind(s, Number(b.profileAt) || 0, id, Number(b.profileAt) || 0));
+    }
+    for (const f of (b.films || []).slice(0, 60)) {
+      if (!Number.isSafeInteger(f.id)) continue;
+      if (!STATUS.includes(f.status)) { q.push(db.prepare('DELETE FROM films WHERE user=? AND film=?').bind(id, f.id)); continue; }
+      const { id: film, status, ...data } = f, s = JSON.stringify(data);
+      if (s.length > 12000) continue;
+      q.push(db.prepare('INSERT INTO films(user,film,status,data,updated) VALUES(?,?,?,?,?) ON CONFLICT(user,film) DO UPDATE SET status=excluded.status,data=excluded.data,updated=excluded.updated').bind(id, film, status, s, now()));
+    }
+    for (const f of (b.answered || []).slice(0, 60)) q.push(db.prepare(`UPDATE asks SET state='done',payload='{}' WHERE user=? AND film=? AND state IN ('hit','no','later')`).bind(id, Number(f)));
+    if (q.length) await db.batch(q);
+    return json({ ok: true });
+  }
+  if (path === 'ask' && req.method === 'POST') {
+    const b = await req.json(), payload = JSON.stringify(b.payload || {});
+    if (!Number.isSafeInteger(b.film) || payload.length > 8000) return json({ error: 'bad' }, 400);
+    const due = Math.min(Math.max(Number(b.due) || 0, now() + 3600), now() + 3 * DAY);
+    await db.prepare(`INSERT INTO asks(user,film,title,day,due,state,payload) VALUES(?,?,?,?,?,'wait',?) ON CONFLICT(user,film) DO UPDATE SET title=excluded.title,day=excluded.day,due=excluded.due,state='wait',payload=excluded.payload`)
+      .bind(id, b.film, String(b.title).slice(0, 200), String(b.day).slice(0, 10), due, payload).run();
+    return json({ ok: true });
+  }
+  if (path === 'ask/cancel' && req.method === 'POST') {
+    const b = await req.json();
+    await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(id, Number(b.film)).run();
+    return json({ ok: true });
+  }
+  /* Экспорт уходит только самому человеку, в его чат с ботом */
+  if (path === 'export/text' && req.method === 'POST') {
+    const { parts } = await req.json();
+    for (const text of (Array.isArray(parts) ? parts : []).slice(0, 12)) {
+      const r = await tg(env, 'sendMessage', { chat_id: id, text: String(text), parse_mode: 'HTML', link_preview_options: { is_disabled: true } });
+      if (!r.ok) return json({ error: r.error_code === 403 ? 'closed' : 'telegram' }, 502);
+    }
+    return json({ ok: true });
+  }
+  if (path === 'export/file' && req.method === 'POST') {
+    const type = req.headers.get('Content-Type'), ext = { 'application/pdf': 'pdf', 'text/csv': 'csv' }[type];
+    if (!ext || Number(req.headers.get('Content-Length')) > 20e6) return json({ error: 'bad' }, 400);
+    const f = new FormData(); f.set('chat_id', String(id)); f.set('document', new Blob([await req.arrayBuffer()], { type }), `watchmood-diary.${ext}`);
+    const r = await tg(env, 'sendDocument', f);
+    return r.ok ? json({ ok: true }) : json({ error: r.error_code === 403 ? 'closed' : 'telegram' }, 502);
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+/* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
+async function setup(env, origin) {
+  const L = [], ok = (n, v, h) => L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`);
+  if (!env.BOT_TOKEN) ok('Токен бота', false, 'добавь секрет BOT_TOKEN в настройках Cloudflare');
+  if (!env.TMDB_TOKEN) ok('Ключ TMDB', false, 'добавь секрет TMDB_TOKEN в настройках Cloudflare');
+  try { await schema(env.DB); ok('База данных', true); } catch { ok('База данных', false, 'не подключена база D1 с именем DB'); }
+  if (env.TMDB_TOKEN) { const r = await fetch('https://api.themoviedb.org/3/configuration', { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}` } }); ok('Ключ TMDB', r.ok, 'не подошёл, нужен длинный API Read Access Token'); }
+  if (env.BOT_TOKEN) {
+    const me = await tg(env, 'getMe', {}); ok('Токен бота', me.ok, 'не подошёл, скопируй его из BotFather заново');
+    if (me.ok) {
+      ok('Имя бота', me.result.username === env.BOT_NAME, `токен от другого бота: @${me.result.username}`);
+      const a = await tg(env, 'setWebhook', { url: origin + '/bot', secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'] });
+      ok('Связь бота с сервером', a.ok, a.description);
+      const b = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Кино', web_app: { url: env.APP_URL } } });
+      ok('Кнопка приложения', b.ok, b.description);
+      await tg(env, 'setMyDescription', { description: 'Подберу фильм под твой характер и настроение и сохраню всё, что ты посмотрел.' });
+    }
+  }
+  return new Response(L.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url), origin = new URL(env.APP_URL).origin;
+    if (url.pathname === '/setup') return setup(env, url.origin);
+    if (url.pathname === '/bot' && req.method === 'POST') {
+      if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
+      try { await schema(env.DB); await onUpdate(env, await req.json()); } catch (e) { console.error('bot', e); }
+      return new Response('ok');
+    }
+    if (!url.pathname.startsWith('/api/')) return new Response('WatchMood');
+    let res;
+    if (req.method === 'OPTIONS') res = new Response(null, { status: 204 });
+    else try {
+      const u = env.BOT_TOKEN && await auth(req, env), path = url.pathname.slice(5);
+      if (!u) res = json({ error: 'auth' }, 401);
+      else if (path.startsWith('tmdb/')) res = req.method === 'GET' ? await tmdb(env, path.slice(5), url.search) : json({ error: 'method' }, 405);
+      else { await schema(env.DB); res = await api(req, env, u, path); }
+    } catch (e) { console.error('api', e); res = json({ error: 'server' }, 500); }
+    res = new Response(res.body, res);
+    res.headers.set('Access-Control-Allow-Origin', origin); res.headers.set('Vary', 'Origin');
+    res.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type'); res.headers.set('Access-Control-Allow-Methods', 'GET, POST, DELETE');
+    res.headers.set('Access-Control-Max-Age', '86400');
+    return res;
+  },
+  async scheduled(_, env, c) { c.waitUntil(sendAsks(env)); }
+};

@@ -1,0 +1,14 @@
+{
+  "name": "watchmood",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // База создаётся сама при первой загрузке, таблицы создаёт сам сервер
+  "d1_databases": [{ "binding": "DB" }],
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "vars": {
+    "APP_URL": "https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/",
+    "BOT_NAME": "watchmood_app_bot"
+  }
+  // Секреты BOT_TOKEN и TMDB_TOKEN задаются только в панели Cloudflare
+}
