@@ -191,7 +191,9 @@ async function hook(env, origin) {
   if (a.ok || !/resolve host/i.test(a.description || '')) return a;
   const d = await fetch(`https://cloudflare-dns.com/dns-query?type=A&name=${new URL(origin).hostname}`, { headers: { Accept: 'application/dns-json' } }).then(r => r.json()).catch(() => ({}));
   const ip = ((d.Answer || []).find(x => x.type === 1) || {}).data;
-  return ip ? tg(env, 'setWebhook', { ...q, ip_address: ip }) : a;
+  if (!ip) return a;
+  await new Promise(r => setTimeout(r, 2500));   // Telegram не принимает две настройки подряд
+  return tg(env, 'setWebhook', { ...q, ip_address: ip });
 }
 /* Если связь пропала или сбоит, сервер восстанавливает её сам */
 async function healHook(env) {
