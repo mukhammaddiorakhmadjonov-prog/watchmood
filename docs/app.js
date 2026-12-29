@@ -141,9 +141,8 @@ const known = () => W.traitQuota(me) === 0 && !!me.loved;
 const eve = (kind, ask) => MOODQ.filter(s => s.k === 'kind' ? ask : !s.only || s.only === kind);
 /* Для алгоритма у сериала «время не важно»: длину серии и размер проверяем сами по карточке */
 const em = m => m.kind === 'tv' ? { ...m, time: 'any' } : m;
-/* Настроение на вечер: ответы живут до 5 утра и хранятся в профиле, поэтому доступны на всех страницах и устройствах */
-const eveDay = () => dstr(new Date(Date.now() - 5 * 36e5));
-const tonight = () => me.tonight && me.tonight.day === eveDay() ? me.tonight : null;
+/* Настроение на вечер: ответы живут 6 часов после теста и хранятся в профиле, поэтому доступны на всех страницах и устройствах */
+const tonight = () => me.tonight && Date.now() - me.tonight.at < 6 * 36e5 ? me.tonight : null;
 const atTime = x => x && x.at ? ` ${tr('в')} ${new Date(x.at).toTimeString().slice(0, 5)}` : '';
 function reuse(source, only) {
   const x = tonight(), w = list('want'), has = k => w.some(f => ofKind(f, k)); let kind = only || x.mood.kind || 'film'; if (source === 'want' && !has(kind)) kind = kind === 'tv' ? 'film' : 'tv';
@@ -216,7 +215,7 @@ async function finish(q, my) {
   ev('eve_done');
   const c = ctx(), base = pool.filter(f => f.full), r = W.recommend(view(), base, M, c, { skip: shown });
   if (!shown.length && !q.saved) { W.remember(me, q.mood, c); for (const h of Object.values(me.habits)) if (h.time) { delete h.time.undefined; if (!Object.keys(h.time).length) delete h.time; } q.saved = true; saveMe(); }
-  if (!q.reuse) { me.tonight = { day: eveDay(), at: q.at ||= Date.now(), mood: q.mood }; saveMe(); }
+  if (!q.reuse) { me.tonight = { at: q.at ||= Date.now(), mood: q.mood }; saveMe(); }
   result = { reuse: q.reuse, mood: q.mood, source: q.source, tv, again: !!q.mood.again, name: r.arch[0].name, picks: r.picks.map(p => ({ role: p.role, why: because(p, r), phi: p.phi.map(x => +x.toFixed(3)), x: p.film.x, g: p.film.g, min: p.film.min, tv: p.film.tv, vote: p.film.vote, card: p.film.card })) };
   shown.push(...r.picks.map(p => p.film.id));
   ls.set('last', { day: today(), result }); draw(); window.scrollTo(0, 0);
@@ -253,7 +252,7 @@ function drawPick() {
   if (!home && result) return drawResult();
   const x = tonight(), going = quiz && !result && known();
   const n = Object.keys(me.asked).length;
-  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${going ? tr('Ты начал отвечать на вопросы. Можно продолжить с того же места.') : x ? `${tr('Помню твоё настроение: ты отвечал')}${atTime(x) || ' ' + tr('сегодня')}. ${tr('Могу подобрать по тем же ответам, без вопросов.')}` : tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p>${going || result ? `<button class="go wide" data-do="resume">${going ? tr('Продолжить') : tr('Показать последний подбор')}</button>` : ''}${x && !going ? `<div class="two2"><button class="${result ? 'sec' : 'go'}" data-reuse="film">🎬 ${tr('Фильм')}</button><button class="${result ? 'sec' : 'go'}" data-reuse="tv">📺 ${tr('Сериал')}</button></div>` : ''}<button class="${going || result || x ? 'sec' : 'go wide'}" data-do="start">${going ? tr('Начать заново') : x ? `↻ ${tr('Настроение изменилось, ответить заново')}` : tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div><button class="lists" data-do="lists"><span class="e" aria-hidden="true">🏆</span><span><b>${tr('Подборки')}</b><small>${tr('100 фильмов, которые стоит увидеть, и ещё десятки списков')}</small></span></button>`
+  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${going ? tr('Ты начал отвечать на вопросы. Можно продолжить с того же места.') : x ? `${tr('Помню твоё настроение: ты отвечал')}${atTime(x)}. ${tr('Могу подобрать по тем же ответам, без вопросов.')}` : tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p>${going || result ? `<button class="go wide" data-do="resume">${going ? tr('Продолжить') : tr('Показать последний подбор')}</button>` : ''}${x && !going ? `<div class="two2"><button class="${result ? 'sec' : 'go'}" data-reuse="film">🎬 ${tr('Фильм')}</button><button class="${result ? 'sec' : 'go'}" data-reuse="tv">📺 ${tr('Сериал')}</button></div>` : ''}<button class="${going || result || x ? 'sec' : 'go wide'}" data-do="start">${going ? tr('Начать заново') : x ? `↻ ${tr('Настроение изменилось, ответить заново')}` : tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div><button class="lists" data-do="lists"><span class="e" aria-hidden="true">🏆</span><span><b>${tr('Подборки')}</b><small>${tr('100 фильмов, которые стоит увидеть, и ещё десятки списков')}</small></span></button>`
     : `<div class="hero lit">${langs()}<h2>${tr('Фильм под твой характер и настроение')}</h2><p>${tr('Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.')}</p><button class="go wide" data-do="start">${n ? tr('Продолжить') : tr('Познакомиться')}</button></div>`;
 }
 const n0 = () => Object.keys(me.asked).length;
@@ -643,7 +642,7 @@ main.addEventListener('click', async e => {
   if (k === 'lists') return openLists();
   if (k === 'fromwant') { if (!known()) toast(tr('Сначала короткое знакомство')); else if (tonight()) return reuse('want', kd); return startQuiz('eve', 'want', kd); }
   if (k === 'resume') { home = false; draw(); return window.scrollTo(0, 0); }
-  if (d.reuse) return reuse(undefined, d.reuse);
+  if (d.reuse) return tonight() ? reuse(undefined, d.reuse) : startQuiz('eve', undefined, d.reuse);
   if (k === 'more') return startQuiz('more');
   if (k === 'undo') return undoQuiz();
   if (k === 'again') { quiz.mood.again = !quiz.mood.again; b.setAttribute('aria-pressed', quiz.mood.again); return; }
@@ -703,7 +702,7 @@ async function boot() {
   /* Язык, выбранный на другом устройстве, приходит вместе с профилем */
   if (me.lang && me.lang !== lang && !window.WMI18n.chosen) { window.WMI18n.save(me.lang); return location.reload(); }
   local(); if (ch) saveMe(); else if (dirty.films.length || dirty.profile) later();
-  const last = ls.get('last'); if (last && last.day === today()) { result = last.result; if (!me.tonight && result.mood) me.tonight = { day: eveDay(), mood: result.mood }; }
+  const last = ls.get('last'); if (last && last.day === today()) result = last.result;
   $('nav').hidden = false; draw();
   if (srv) retitle().catch(() => {});
 }
