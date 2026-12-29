@@ -91,7 +91,7 @@ const setFilm = (f, patch) => { const n = put(f, patch); if (learn(n)) saveMe();
 
 /* ───────── Слои и кнопка «Назад» ───────── */
 const layers = [];
-function back() { const l = layers.pop(); if (!l) return; l.close && l.close(); const t = layers[layers.length - 1]; if (t) t.draw(); else { over.hidden = true; over.innerHTML = ''; document.body.style.overflow = ''; draw(); } btn(); }
+function back() { const l = layers.pop(); if (!l) return; l.close && l.close(); const t = layers[layers.length - 1]; if (t) { t.draw(); over.scrollTop = t.y || 0; } else { over.hidden = true; over.innerHTML = ''; document.body.style.overflow = ''; draw(); } btn(); }
 function open(l) { layers.push(l); over.hidden = false; document.body.style.overflow = 'hidden'; l.draw(); over.scrollTop = 0; btn(); }
 function btn() { try { tg.BackButton[layers.length || (tab === 'pick' && quiz && quiz.undo.length) ? 'show' : 'hide'](); } catch {} }
 const paint = (html, cls = '') => { over.className = cls; over.innerHTML = html; };
@@ -211,7 +211,7 @@ function drawPick() {
   if (quiz && !result) return drawQuiz();
   if (result) return drawResult();
   const n = Object.keys(me.asked).length;
-  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${tr('Я тебя помню. Нужно от 11 до 15 быстрых ответов о вечере.')}</p><button class="go wide" data-do="start">${tr('Подобрать фильм')}</button>${list('want').length > 1 ? `<button class="sec" data-do="fromwant">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>`
+  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${tr('Я тебя помню. Нужно от 11 до 15 быстрых ответов о вечере.')}</p><button class="go wide" data-do="start">${tr('Подобрать фильм')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>`
     : `<div class="hero lit">${langs()}<h2>${tr('Фильм под твой характер и настроение')}</h2><p>${tr('Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.')}</p><button class="go wide" data-do="start">${n ? tr('Продолжить') : tr('Познакомиться')}</button></div>`;
 }
 const n0 = () => Object.keys(me.asked).length;
@@ -350,6 +350,13 @@ function openStats() {
 }
 const uzMemo = new Map();
 const aboutUz = id => { if (!uzMemo.has(id)) { const p = api('about/' + id); uzMemo.set(id, p); p.catch(() => uzMemo.delete(id)); } return uzMemo.get(id); };
+/* Список «Хочу посмотреть» с главного экрана: сразу фильмы, подбор по настроению отдельной кнопкой */
+function openWant() {
+  open({ draw() { const L = list('want').sort((a, b) => (b.added || 0) - (a.added || 0));
+    paint(`${topBar(tr('Хочу посмотреть'))}${L.length ? `<p class="sub">${tr('Нажми на фильм, чтобы открыть его карточку.')}</p>` : `<p class="sub">${tr('Здесь пока нет фильмов.')}</p>`}
+    ${L.length > 1 ? `<button class="go wide" style="margin:14px 0 4px" data-mood>${tr('Не могу выбрать, подбери под настроение')}</button><p class="sub" style="font-size:14px;margin-bottom:14px">${tr('Задам от 11 до 15 вопросов о вечере и выберу только из этого списка.')}</p>` : ''}${L.map(f => row(f)).join('')}`); },
+  click(b) { if ('mood' in b.dataset) { back(); startQuiz('eve', 'want'); } } });
+}
 function openFilm(base) {
   let D = null, bad = false, uz = lang === 'uz' ? null : 0; const cur = () => films.get(base.id) || { ...base, status: undefined };
   const L = { draw() {
@@ -476,7 +483,7 @@ function openExport() {
 const goBack = () => { const l = layers[layers.length - 1]; if (l) { if (!(l.back && l.back())) back(); } else if (tab === 'pick' && quiz && !result && quiz.undo.length) undoQuiz(); };
 document.addEventListener('change', e => { const l = layers[layers.length - 1]; if (l && l.change) l.change(e.target); if (e.target.id === 'city') { me.city = e.target.value; saveMe(); } });
 over.addEventListener('input', e => { const l = layers[layers.length - 1]; if (l && l.input) l.input(e.target); });
-over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); if (b.dataset.open) return openFilm(films.get(+b.dataset.open)); const l = layers[layers.length - 1]; if (l && l.click) l.click(b); });
+over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); const l = layers[layers.length - 1]; if (b.dataset.open) { l.y = over.scrollTop; return openFilm(films.get(+b.dataset.open)); } if (l && l.click) l.click(b); });
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; wipe = false; if (tab === 'mine') { sq = ''; found = null; } draw(); window.scrollTo(0, 0); });
 main.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, k = d.do;
@@ -503,6 +510,7 @@ main.addEventListener('click', async e => {
   if (d.seen) { const c = result.picks[+d.seen].card; if ((films.get(c.id) || {}).status !== 'seen') put(c, { status: 'seen' }); return openFilm(c); }
   if (d.not) { ev('not', +d.not); const p = result.picks[+d.not]; W.rate(me, { id: p.card.id, x: p.x }, 'no', { phi: p.phi }, result.mood); saveMe(); const f = films.get(p.card.id); put(p.card, { status: f && f.status === 'seen' ? 'seen' : 'no', hide: true }); toast(tr('Учёл, похожие опустятся ниже')); return draw(); }
   if (k === 'start') return startQuiz('eve');
+  if (k === 'wantlist') return openWant();
   if (k === 'fromwant') { if (!known()) toast(tr('Сначала короткое знакомство')); return startQuiz('eve', 'want'); }
   if (k === 'more') return startQuiz('more');
   if (k === 'undo') return undoQuiz();
