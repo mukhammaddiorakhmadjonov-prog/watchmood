@@ -2,6 +2,7 @@
    Секреты: BOT_TOKEN (от @BotFather), TMDB_TOKEN (API Read Access Token).
    Алгоритм считается на телефоне, здесь только вход, хранение, TMDB и бот. */
 import { LANGS, TEXT, langOf } from './texts.js';
+import { bump, EVENTS, report } from './stats.js';
 import { about, samples } from './translate.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
@@ -21,11 +22,16 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS asks(user INTEGER, film INTEGER, title TEXT, day TEXT, due INTEGER, state TEXT, payload TEXT, PRIMARY KEY(user, film)) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS asks_due ON asks(state, due)`,
   `CREATE TABLE IF NOT EXISTS donations(id INTEGER PRIMARY KEY, charge TEXT UNIQUE, user INTEGER, amount INTEGER, at INTEGER, state TEXT)`,
-  `CREATE TABLE IF NOT EXISTS texts(film INTEGER, lang TEXT, text TEXT, auto INTEGER, at INTEGER, PRIMARY KEY(film, lang)) WITHOUT ROWID`
+  `CREATE TABLE IF NOT EXISTS texts(film INTEGER, lang TEXT, text TEXT, auto INTEGER, at INTEGER, PRIMARY KEY(film, lang)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS counts(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day, k)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID`
 ];
 let ready = null;
-/* Язык добавлен позже: в старой базе колонки ещё нет */
-const upgrade = async db => { try { await db.prepare('SELECT lang FROM users LIMIT 1').first(); } catch { await db.prepare('ALTER TABLE users ADD COLUMN lang TEXT').run(); } };
+/* Эти колонки добавлены позже: в старой базе их ещё нет. Владелец: самый первый человек в базе, запоминается навсегда */
+const upgrade = async db => {
+  for (const [c, t] of [['lang', 'TEXT'], ['last', 'INTEGER']]) try { await db.prepare(`SELECT ${c} FROM users LIMIT 1`).first(); } catch { await db.prepare(`ALTER TABLE users ADD COLUMN ${c} ${t}`).run(); }
+  await db.prepare(`INSERT OR IGNORE INTO meta(k,v) SELECT 'owner',id FROM users WHERE created IS NOT NULL ORDER BY created LIMIT 1`).run();
+};
 const schema = db => ready ||= db.batch(SCHEMA.map(s => db.prepare(s))).then(() => upgrade(db)).catch(e => { ready = null; throw e; });
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 async function ensureUser(db, u, ref) {
@@ -92,6 +98,8 @@ async function onUpdate(env, up) {
     return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).thanks(p.total_amount) });
   }
   if (m && m.refunded_payment) return db.prepare(`UPDATE donations SET state='refunded' WHERE charge=?`).bind(m.refunded_payment.telegram_payment_charge_id).run();
+  if (m && m.chat.type === 'private' && /^\/stats\b/.test(m.text || '') && (await db.prepare(`SELECT v FROM meta WHERE k='owner'`).first() || {}).v === m.from.id)
+    return tg(env, 'sendMessage', { chat_id: m.chat.id, text: await report(db, now()), parse_mode: 'HTML' });
   if (m && m.chat.type === 'private' && /^\/paysupport\b/.test(m.text || '')) return paySupport(env, m.from);
   if (m && m.chat.type === 'private' && /^\/terms\b/.test(m.text || '')) return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).terms });
   if (m && m.chat.type === 'private') {
@@ -109,6 +117,7 @@ async function onUpdate(env, up) {
   if (!ask) return;
   const t = esc(ask.title), T = await userText(db, q.from);
   if (kind === 'a' && ask.state === 'sent') {
+    if (['hit', 'no', 'later', 'skip'].includes(val)) await bump(db, 'bot_' + val, now());
     if (val === 'skip') {
       await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(user, film).run();
       return tg(env, 'editMessageText', { ...at, text: T.skipped(t), parse_mode: 'HTML', reply_markup: openBtn(env, T.other) });
@@ -154,6 +163,7 @@ async function api(req, env, u, path) {
   const db = env.DB, id = u.id;
   if (path === 'me' && req.method === 'GET') {
     await ensureUser(db, u);
+    await db.prepare('UPDATE users SET last=? WHERE id=?').bind(now(), id).run();
     const [me, films, asks] = await db.batch([
       db.prepare('SELECT code,profile,profile_at,(SELECT COUNT(*) FROM users r WHERE r.ref=users.code) invited FROM users WHERE id=?').bind(id),
       db.prepare('SELECT film,status,data FROM films WHERE user=?').bind(id),
@@ -185,12 +195,14 @@ async function api(req, env, u, path) {
     if (q.length) await db.batch(q);
     return json({ ok: true });
   }
+  if (path === 'event' && req.method === 'POST') { const { k } = await req.json(); if (!EVENTS.includes(k)) return json({ error: 'bad' }, 400); await bump(db, k, now()); return json({ ok: true }); }
   if (path === 'ask' && req.method === 'POST') {
     const b = await req.json(), payload = JSON.stringify(b.payload || {});
     if (!Number.isSafeInteger(b.film) || payload.length > 8000) return json({ error: 'bad' }, 400);
     const due = Math.min(Math.max(Number(b.due) || 0, now() + 3600), now() + 3 * DAY);
     await db.prepare(`INSERT INTO asks(user,film,title,day,due,state,payload) VALUES(?,?,?,?,?,'wait',?) ON CONFLICT(user,film) DO UPDATE SET title=excluded.title,day=excluded.day,due=excluded.due,state='wait',payload=excluded.payload`)
       .bind(id, b.film, String(b.title).slice(0, 200), String(b.day).slice(0, 10), due, payload).run();
+    await bump(db, 'choose', now());
     return json({ ok: true });
   }
   if (path === 'ask/cancel' && req.method === 'POST') {
@@ -213,6 +225,13 @@ async function api(req, env, u, path) {
       if (!r.ok) return json({ error: r.error_code === 403 ? 'closed' : 'telegram' }, 502);
     }
     return json({ ok: true });
+  }
+  if (path === 'export/card' && req.method === 'POST') {
+    if (Number(req.headers.get('Content-Length')) > 5e6) return json({ error: 'bad' }, 400);
+    const T = await userText(db, u), { code } = await db.prepare('SELECT code FROM users WHERE id=?').bind(id).first() || {}, f = new FormData();
+    f.set('chat_id', String(id)); f.set('photo', new Blob([await req.arrayBuffer()], { type: 'image/jpeg' }), 'watchmood.jpg'); f.set('caption', `${T.card} https://t.me/${env.BOT_NAME}${code ? '?start=' + code : ''}`);
+    const r = await tg(env, 'sendPhoto', f);
+    return r.ok ? json({ ok: true }) : json({ error: r.error_code === 403 ? 'closed' : 'telegram' }, 502);
   }
   if (path === 'export/file' && req.method === 'POST') {
     const type = req.headers.get('Content-Type'), ext = { 'application/pdf': 'pdf', 'text/csv': 'csv' }[type];

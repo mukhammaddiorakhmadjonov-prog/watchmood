@@ -33,7 +33,7 @@ export function start(port, appOrigin) {
     if (u.host === 'api.themoviedb.org') return Response.json(fakeTmdb(u));
     if (u.host === 'api.telegram.org') {
       const method = u.pathname.split('/').pop();
-      if (o.body instanceof FormData) { const f = o.body.get('document'); sent.push({ method, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }); } else sent.push({ method, ...JSON.parse(o.body) });
+      if (o.body instanceof FormData) { const f = o.body.get('document') || o.body.get('photo'); sent.push({ method, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }); } else sent.push({ method, ...JSON.parse(o.body) });
       return Response.json({ ok: true, result: { username: 'watchmood_app_bot' } });
     }
     return real(url, o);
