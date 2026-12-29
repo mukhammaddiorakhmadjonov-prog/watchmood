@@ -6,6 +6,8 @@
   "keep_vars": true,
   // База создаётся сама при первой загрузке, таблицы создаёт сам сервер
   "d1_databases": [{ "binding": "DB" }],
+  // Нейросеть Cloudflare для узбекских описаний, бесплатный дневной запас
+  "ai": { "binding": "AI" },
   "triggers": { "crons": ["*/10 * * * *"] },
   "vars": {
     "APP_URL": "https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/",

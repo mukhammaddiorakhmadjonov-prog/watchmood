@@ -21,13 +21,13 @@ const movie = id => ({ id, title: 'Фильм «' + id + '»', original_title: '
 function fakeTmdb(u) {
   const path = u.pathname.replace('/3/', ''), pg = +(u.searchParams.get('page') || 1), m = /^movie\/(\d+)(\/rec.*)?$/.exec(path);
   if (path === 'configuration') return {};
-  if (m && !m[2]) { const x = movie(+m[1]); return { ...x, genres: x.genre_ids.map(id => ({ id })), genre_ids: undefined, runtime: 80 + x.id % 80, overview: 'Описание', production_companies: [{ name: 'Walt Disney Pictures' }], credits: { cast: [{ name: 'Актёр Один' }, { name: 'Актриса Два' }], crew: [{ job: 'Director', name: 'Режиссёр' }] }, keywords: { keywords: [{ name: 'friendship' }] }, release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: 'PG' }] }] } }; }
+  if (m && !m[2]) { const x = movie(+m[1]); return { ...x, genres: x.genre_ids.map(id => ({ id })), genre_ids: undefined, runtime: 80 + x.id % 80, overview: u.searchParams.get('language') === 'uz-UZ' ? '' : 'Описание фильма', production_companies: [{ name: 'Walt Disney Pictures' }], credits: { cast: [{ name: 'Актёр Один' }, { name: 'Актриса Два' }], crew: [{ job: 'Director', name: 'Режиссёр' }] }, keywords: { keywords: [{ name: 'friendship' }] }, release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: 'PG' }] }] } }; }
   if (path === 'search/person') return { results: [{ id: 1, name: 'Кристофер Нолан', known_for: [{ title: 'Начало' }] }] };
   const seed = m ? +m[1] * 3 : path.includes('trending') ? 900 : (u.searchParams.get('sort_by') || '').length * 100 + (+(u.searchParams.get('primary_release_date.gte') || '0').slice(0, 4)) * 7;
   return { results: Array.from({ length: 20 }, (_, i) => movie(seed + pg * 20 + i)) };
 }
 export function start(port, appOrigin) {
-  const env = { DB: d1(), BOT_TOKEN: TOKEN, TMDB_TOKEN: 'eyJa.b.c', BOT_NAME: 'watchmood_app_bot', APP_URL: appOrigin + '/' }, real = globalThis.fetch;
+  const env = { DB: d1(), BOT_TOKEN: TOKEN, TMDB_TOKEN: 'eyJa.b.c', BOT_NAME: 'watchmood_app_bot', APP_URL: appOrigin + '/', AI: { n: 0, async run(m, o) { this.n++; if (this.fail) throw Error('лимит'); return { response: this.say ?? 'O\'zbekcha tavsif' }; } } }, real = globalThis.fetch;
   globalThis.fetch = async (url, o = {}) => {
     const u = new URL(url);
     if (u.host === 'api.themoviedb.org') return Response.json(fakeTmdb(u));

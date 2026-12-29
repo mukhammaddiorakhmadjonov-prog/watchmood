@@ -310,8 +310,10 @@ function dubBox(f, D) {
 }
 
 /* ───────── Карточка фильма ───────── */
+const uzMemo = new Map();
+const aboutUz = id => { if (!uzMemo.has(id)) { const p = api('about/' + id); uzMemo.set(id, p); p.catch(() => uzMemo.delete(id)); } return uzMemo.get(id); };
 function openFilm(base) {
-  let D = null, bad = false; const cur = () => films.get(base.id) || { ...base, status: undefined };
+  let D = null, bad = false, uz = lang === 'uz' ? null : 0; const cur = () => films.get(base.id) || { ...base, status: undefined };
   const L = { draw() {
     const f = cur(), S = f.status === 'seen';
     paint(`${topBar('', tr('Закрыть'))}<div class="fh">${img(f.p, f.t)}<div><h2 style="font-size:25px">${esc(f.t)}</h2><p class="sub">${f.o !== f.t ? esc(f.o) : ''}</p><p class="sub">${[f.y, D && D.runtime && D.runtime + ` ${tr('мин')}`, D && D.vote_average && '★ ' + dec(D.vote_average.toFixed(1))].filter(Boolean).join(' · ')}</p><p class="sub">${(f.g || []).map(g => G[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>
@@ -322,7 +324,7 @@ function openFilm(base) {
     <label>${tr('Отзыв о фильме')}<textarea id="freview" maxlength="2000" placeholder="${tr('Например: финал слабый, музыка супер')}">${esc(f.review || '')}</textarea></label>
     <label>${tr('Комментарий для себя')}<textarea id="fnote" maxlength="1000" placeholder="${tr('Например: смотрели с братом на даче')}">${esc(f.note || '')}</textarea></label>
     <button class="tog" data-re aria-pressed="${!!f.re}" style="margin-top:10px">${tr('Смотрел не один раз')}</button><p class="sub" style="margin-top:12px;font-size:14px">${tr('Сохраняется само. Отзыв и комментарий видишь только ты.')}</p><button class="sec bad" data-st="">${tr('Убрать из дневника')}</button>` : ''}
-    ${D ? `${D.overview ? `<p style="margin-top:18px">${esc(D.overview)}</p>` : ''}<p class="sub" style="margin-top:12px">${[(D.credits.crew.find(c => c.job === 'Director') || {}).name && `${tr('Режиссёр:')} ` + esc(D.credits.crew.find(c => c.job === 'Director').name), D.credits.cast.length && `${tr('В ролях:')} ` + D.credits.cast.slice(0, 5).map(c => esc(c.name)).join(', ')].filter(Boolean).join('<br>')}</p>${dubBox(f, D)}` : `<p class="sub" style="margin-top:18px">${bad ? tr('Описание не загрузилось') : tr('Загружаю описание…')}</p>`}`);
+    ${D ? `${D.overview ? uz === null ? `<p class="sub" style="margin-top:18px">${tr('Перевожу описание…')}</p>` : `<p style="margin-top:18px">${esc(uz && uz.text || D.overview)}</p>${uz && uz.auto ? `<p class="sub" style="font-size:14px">${tr('Автоматический перевод')}</p>` : ''}` : ''}<p class="sub" style="margin-top:12px">${[(D.credits.crew.find(c => c.job === 'Director') || {}).name && `${tr('Режиссёр:')} ` + esc(D.credits.crew.find(c => c.job === 'Director').name), D.credits.cast.length && `${tr('В ролях:')} ` + D.credits.cast.slice(0, 5).map(c => esc(c.name)).join(', ')].filter(Boolean).join('<br>')}</p>${dubBox(f, D)}` : `<p class="sub" style="margin-top:18px">${bad ? tr('Описание не загрузилось') : tr('Загружаю описание…')}</p>`}`);
   }, keep() { const f = films.get(base.id); if (!f || f.status !== 'seen') return; const v = { date: $('fdate').value, with: $('fwith').value.trim(), review: $('freview').value.trim(), note: $('fnote').value.trim() }; if (Object.keys(v).some(k => (f[k] || '') !== v[k])) setFilm(f, v); },
   redraw() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
   close() { if ($('fdate')) L.keep(); },
@@ -338,6 +340,8 @@ function openFilm(base) {
     L.redraw(); } };
   open(L);
   const on = () => layers[layers.length - 1] === L;
+  const fresh = () => { if (on()) { if ($('fdate')) L.keep(); if (!over.contains(document.activeElement) || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) L.redraw(); } };
+  if (uz === null) aboutUz(base.id).then(r => { uz = r; }, () => { uz = 0; }).then(fresh);
   detail(base.id).then(m => { D = m; if (on()) { if ($('fdate')) L.keep(); if (!over.contains(document.activeElement) || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) L.redraw(); } }).catch(() => { bad = true; if (on()) { if ($('fdate')) L.keep(); L.redraw(); } });
 }
 over.addEventListener('change', () => { const l = layers[layers.length - 1]; if (l && l.keep && $('fdate')) l.keep(); });

@@ -2,6 +2,7 @@
    Секреты: BOT_TOKEN (от @BotFather), TMDB_TOKEN (API Read Access Token).
    Алгоритм считается на телефоне, здесь только вход, хранение, TMDB и бот. */
 import { LANGS, TEXT, langOf } from './texts.js';
+import { about, samples } from './translate.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
   const k = await crypto.subtle.importKey('raw', typeof key === 'string' ? enc.encode(key) : key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -19,7 +20,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS films(user INTEGER, film INTEGER, status TEXT, data TEXT, updated INTEGER, PRIMARY KEY(user, film)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS asks(user INTEGER, film INTEGER, title TEXT, day TEXT, due INTEGER, state TEXT, payload TEXT, PRIMARY KEY(user, film)) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS asks_due ON asks(state, due)`,
-  `CREATE TABLE IF NOT EXISTS donations(id INTEGER PRIMARY KEY, charge TEXT UNIQUE, user INTEGER, amount INTEGER, at INTEGER, state TEXT)`
+  `CREATE TABLE IF NOT EXISTS donations(id INTEGER PRIMARY KEY, charge TEXT UNIQUE, user INTEGER, amount INTEGER, at INTEGER, state TEXT)`,
+  `CREATE TABLE IF NOT EXISTS texts(film INTEGER, lang TEXT, text TEXT, auto INTEGER, at INTEGER, PRIMARY KEY(film, lang)) WITHOUT ROWID`
 ];
 let ready = null;
 /* Язык добавлен позже: в старой базе колонки ещё нет */
@@ -196,6 +198,7 @@ async function api(req, env, u, path) {
     await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(id, Number(b.film)).run();
     return json({ ok: true });
   }
+  if (/^about\/\d{1,9}$/.test(path) && req.method === 'GET') return json(await about(env, Number(path.slice(6)), now()) || { text: '' });
   if (path === 'donate' && req.method === 'POST') {
     const { amount } = await req.json(); if (!GIFTS.includes(amount)) return json({ error: 'bad' }, 400);
     await ensureUser(db, u);
@@ -240,7 +243,7 @@ async function healHook(env) {
 }
 
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
-async function setup(env, origin) {
+async function setup(env, origin, uz) {
   const L = [], ok = (n, v, h) => { L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`); return v; };
   /* Сбой одной проверки не роняет страницу; ключи из текста ошибки вырезаем */
   const hide = e => [env.BOT_TOKEN, env.TMDB_TOKEN].filter(Boolean).reduce((t, k) => t.split(k).join('***'), String(e && e.message || e)).replace(/\d{6,}:[\w-]{20,}|eyJ[\w.-]+/g, '***').slice(0, 200);
@@ -264,6 +267,7 @@ async function setup(env, origin) {
     for (const l of ['uz', 'en']) await tg(env, 'setMyDescription', { description: TEXT[l].about, language_code: l });
     for (const l of LANGS) await tg(env, 'setMyCommands', { commands: Object.entries(TEXT[l].cmd).map(([command, description]) => ({ command, description })), ...(l === 'ru' ? {} : { language_code: l }) });
   });
+  if (uz) await step('Перевод', async () => { L.push(...await samples(env, now())); });
   /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
   if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));
   return new Response(L.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -276,7 +280,7 @@ const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= 
 export default {
   async fetch(req, env0) {
     const env = clean(env0), url = new URL(req.url), origin = new URL(env.APP_URL).origin;
-    if (url.pathname === '/setup') return setup(env, url.origin);
+    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'));
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
       let up = {};
