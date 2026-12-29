@@ -10,15 +10,16 @@ export async function translate(env, text, model = MODELS[0]) {
   const r = await env.AI.run(model, { messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: text }], max_tokens: 1500, temperature: .2, chat_template_kwargs: { enable_thinking: false } });
   return check(text, r.response ?? (((r.choices || [])[0] || {}).message || {}).content);
 }
-export async function about(env, film, now) {
-  const row = await env.DB.prepare(`SELECT text,auto FROM texts WHERE film=? AND lang='uz' AND at>?`).bind(film, now - KEEP).first();
+export async function about(env, film, now, tv) {
+  const key = tv ? 'uz-tv' : 'uz';   // номера фильмов и сериалов в TMDB пересекаются
+  const row = await env.DB.prepare(`SELECT text,auto FROM texts WHERE film=? AND lang=? AND at>?`).bind(film, key, now - KEEP).first();
   if (row) return row;
-  const get = l => fetch(`https://api.themoviedb.org/3/movie/${film}?language=${l}`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' } }).then(r => r.ok ? r.json() : {});
+  const get = l => fetch(`https://api.themoviedb.org/3/${tv ? 'tv' : 'movie'}/${film}?language=${l}`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' } }).then(r => r.ok ? r.json() : {});
   const [uz, ru] = await Promise.all([get('uz-UZ'), get('ru-RU')]);
   let text = (uz.overview || '').trim(), auto = 0;
   if (!text && ru.overview && env.AI) { const src = ru.overview.trim().slice(0, 2500); for (const m of MODELS) if (!text) { text = await translate(env, src, m).catch(e => { console.error('перевод', m, String(e.message).slice(0, 120)); }) || ''; auto = 1; } }
   if (!text) return null;
-  await env.DB.prepare(`INSERT INTO texts(film,lang,text,auto,at) VALUES(?,'uz',?,?,?) ON CONFLICT(film,lang) DO UPDATE SET text=excluded.text,auto=excluded.auto,at=excluded.at`).bind(film, text, auto, now).run();
+  await env.DB.prepare(`INSERT INTO texts(film,lang,text,auto,at) VALUES(?,?,?,?,?) ON CONFLICT(film,lang) DO UPDATE SET text=excluded.text,auto=excluded.auto,at=excluded.at`).bind(film, key, text, auto, now).run();
   return { text, auto };
 }
 /* Пример перевода для глаз: /setup?uz=1. Считается один раз и хранится, чтобы страницу нельзя было использовать для траты запаса */

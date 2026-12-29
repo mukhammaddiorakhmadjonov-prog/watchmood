@@ -65,6 +65,10 @@ const ASK = (f, T) => ({ inline_keyboard: [
   [{ text: T.later, callback_data: `a:later:${f}` }],
   [{ text: T.skip, callback_data: `a:skip:${f}` }]] });
 const userText = async (db, u) => { const r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(u.id).first(); return TEXT[langOf(r && r.lang, u.language_code)]; };
+/* Сериал хранится с отрицательным номером. Через три дня спрашиваем не «как», а «затянуло ли» */
+const ASKTV = (f, T) => ({ inline_keyboard: [
+  [{ text: T.go, callback_data: `a:go:${f}` }, { text: T.drop, callback_data: `a:drop:${f}` }],
+  [{ text: T.notyet, callback_data: `a:skip:${f}` }]] });
 const STARS = f => ({ inline_keyboard: [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]].map(r => r.map(n => ({ text: String(n), callback_data: `r:${n}:${f}` }))) });
 
 async function putSeen(db, user, film, patch, base = {}) {
@@ -117,12 +121,16 @@ async function onUpdate(env, up) {
   if (!ask) return;
   const t = esc(ask.title), T = await userText(db, q.from);
   if (kind === 'a' && ask.state === 'sent') {
-    if (['hit', 'no', 'later', 'skip'].includes(val)) await bump(db, 'bot_' + val, now());
+    if ((film < 0 ? ['go', 'drop', 'skip'] : ['hit', 'no', 'later', 'skip']).includes(val)) await bump(db, (film < 0 ? 'tv_' : 'bot_') + val, now()); else return;
     if (val === 'skip') {
       await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(user, film).run();
       return tg(env, 'editMessageText', { ...at, text: T.skipped(t), parse_mode: 'HTML', reply_markup: openBtn(env, T.other) });
     }
-    if (!['hit', 'no', 'later'].includes(val)) return;
+    if (film < 0) {
+      await db.prepare('UPDATE asks SET state=? WHERE user=? AND film=?').bind(val === 'go' ? 'hit' : 'no', user, film).run();
+      await putSeen(db, user, film, { st: val === 'go' ? 'now' : 'drop' }, JSON.parse(ask.payload).card);
+      return tg(env, 'editMessageText', { ...at, text: val === 'go' ? T.going(t) : T.dropped(t), parse_mode: 'HTML', reply_markup: openBtn(env, val === 'go' ? T.diary : T.other) });
+    }
     await db.prepare('UPDATE asks SET state=? WHERE user=? AND film=?').bind(val, user, film).run();
     await putSeen(db, user, film, { date: ask.day }, JSON.parse(ask.payload).card);
     return tg(env, 'editMessageText', { ...at, text: T.saved(t), parse_mode: 'HTML', reply_markup: STARS(film) });
@@ -138,7 +146,7 @@ async function sendAsks(env) {
   const { results } = await env.DB.prepare(`SELECT user,film,title,(SELECT lang FROM users WHERE id=asks.user) lang FROM asks WHERE state='wait' AND due<=? ORDER BY due LIMIT 40`).bind(now()).all();
   const done = [];
   for (const a of results) {
-    const T = TEXT[langOf(a.lang)], r = await tg(env, 'sendMessage', { chat_id: a.user, text: T.ask(esc(a.title)), parse_mode: 'HTML', reply_markup: ASK(a.film, T) });
+    const T = TEXT[langOf(a.lang)], r = await tg(env, 'sendMessage', { chat_id: a.user, text: (a.film < 0 ? T.asktv : T.ask)(esc(a.title)), parse_mode: 'HTML', reply_markup: (a.film < 0 ? ASKTV : ASK)(a.film, T) });
     if (r.ok) done.push(env.DB.prepare(`UPDATE asks SET state='sent' WHERE user=? AND film=?`).bind(a.user, a.film));
     else if ([400, 403].includes(r.error_code)) done.push(env.DB.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(a.user, a.film));
     else break;   // лимит Telegram или сбой: попробуем через 10 минут
@@ -148,11 +156,11 @@ async function sendAsks(env) {
 }
 
 /* ── TMDB: только нужные адреса, ключ остаётся здесь ── */
-const TMDB_OK = /^(discover\/movie|trending\/movie\/(day|week)|search\/(movie|person)|movie\/\d{1,9}(\/recommendations)?)$/;
+const TMDB_OK = /^(discover\/(movie|tv)|trending\/(movie|tv)\/(day|week)|search\/(movie|tv|person)|(movie|tv)\/\d{1,9}(\/recommendations)?)$/;
 async function tmdb(env, path, search) {
   if (!TMDB_OK.test(path)) return json({ error: 'path' }, 404);
   const r = await fetch(`https://api.themoviedb.org/3/${path}${search}`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' },
-    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': path.startsWith('movie') ? 7 * DAY : 3600, '400-599': 0 } } });
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': /^(movie|tv)\//.test(path) ? 7 * DAY : 3600, '400-599': 0 } } });
   return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': r.ok ? 'private, max-age=3600' : 'no-store' } });
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -199,7 +207,7 @@ async function api(req, env, u, path) {
   if (path === 'ask' && req.method === 'POST') {
     const b = await req.json(), payload = JSON.stringify(b.payload || {});
     if (!Number.isSafeInteger(b.film) || payload.length > 8000) return json({ error: 'bad' }, 400);
-    const due = Math.min(Math.max(Number(b.due) || 0, now() + 3600), now() + 3 * DAY);
+    const due = Math.min(Math.max(Number(b.due) || 0, now() + 3600), now() + 4 * DAY);
     await db.prepare(`INSERT INTO asks(user,film,title,day,due,state,payload) VALUES(?,?,?,?,?,'wait',?) ON CONFLICT(user,film) DO UPDATE SET title=excluded.title,day=excluded.day,due=excluded.due,state='wait',payload=excluded.payload`)
       .bind(id, b.film, String(b.title).slice(0, 200), String(b.day).slice(0, 10), due, payload).run();
     await bump(db, 'choose', now());
@@ -210,7 +218,8 @@ async function api(req, env, u, path) {
     await db.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(id, Number(b.film)).run();
     return json({ ok: true });
   }
-  if (/^about\/\d{1,9}$/.test(path) && req.method === 'GET') return json(await about(env, Number(path.slice(6)), now()) || { text: '' });
+  const ab = /^about\/(tv\/)?(\d{1,9})$/.exec(path);
+  if (ab && req.method === 'GET') return json(await about(env, Number(ab[2]), now(), !!ab[1]) || { text: '' });
   if (path === 'donate' && req.method === 'POST') {
     const { amount } = await req.json(); if (!GIFTS.includes(amount)) return json({ error: 'bad' }, 400);
     await ensureUser(db, u);

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'; import { createRequire } from 'node:modu
 const rd = f => readFileSync(new URL('../docs/' + f, import.meta.url), 'utf8');
 const get = l => { const w = { localStorage: { getItem: () => l } }; const c = { window: w, localStorage: w.localStorage, navigator: { language: l }, document: { documentElement: {} } }; vm.runInNewContext(rd('i18n.js'), c); return w.WMI18n; };
 const { D } = get('ru'), have = new Set(D.map(r => r[0])), need = new Set();
-for (const f of ['app.js', 'export.js']) for (const m of rd(f).matchAll(/\btr\('([^']*)'\)/g)) need.add(m[1]);
+for (const f of ['app.js', 'export.js', 'series.js']) for (const m of rd(f).matchAll(/\btr\('([^']*)'\)/g)) need.add(m[1]);
 const box = { module: { exports: {} } }; vm.runInNewContext(rd('engine.js'), box); const W = box.module.exports;
 for (const i of W.ITEMS) need.add(i.a).add(i.b); for (const t of W.TRAITS) need.add(t.name).add(t.lo).add(t.hi);
 for (const o of [W.GOALS, W.VETO]) for (const [k, v] of Object.entries(o)) if (k !== 'none') need.add(v.name);

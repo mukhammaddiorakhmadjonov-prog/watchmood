@@ -18,7 +18,16 @@ export const sign = (user, t = Math.floor(Date.now() / 1000)) => {
 export const sent = [];
 const GEN = [28, 12, 16, 35, 80, 18, 10751, 14, 27, 9648, 10749, 878, 53];
 const movie = id => ({ id, title: 'Фильм «' + id + '»', original_title: 'Movie <b>' + id + '</b>', release_date: `${1975 + id % 50}-05-01`, genre_ids: [GEN[id % 13], GEN[(id * 7) % 13]], poster_path: '/' + id + '.jpg', vote_average: 5 + id % 40 / 10, vote_count: 500 + id * 13 % 9000, original_language: 'en', adult: false });
+const TVG = [10759, 16, 35, 80, 18, 10751, 9648, 10765, 10768, 10766, 10764];
+const show = id => ({ id, name: 'Сериал «' + id + '»', original_name: 'Show ' + id, first_air_date: `${1995 + id % 30}-05-01`, genre_ids: [TVG[id % 11], TVG[(id * 7) % 10]], poster_path: '/' + id + '.jpg', vote_average: 5 + id % 40 / 10, vote_count: 200 + id * 13 % 4000, original_language: 'en', adult: false });
+export const asked = [];
 function fakeTmdb(u) {
+  asked.push(u.pathname + u.search);
+  if (/\/(discover|trending|search)?\/?tv\b/.test(u.pathname)) {
+    const d = /tv\/(\d+)(\/rec)?/.exec(u.pathname), pg = +(u.searchParams.get('page') || 1);
+    if (d && !d[2]) { const x = show(+d[1]), n = 1 + x.id % 6; return { ...x, genres: x.genre_ids.map(id => ({ id })), genre_ids: undefined, number_of_seasons: n, number_of_episodes: n * 8, episode_run_time: x.id % 4 ? [] : [25], last_episode_to_air: { runtime: 25 + x.id % 2 * 25 }, status: ['Ended', 'Returning Series', 'Canceled'][x.id % 3], overview: u.searchParams.get('language') === 'uz-UZ' ? '' : 'Описание фильма', created_by: [{ name: 'Режиссёр' }], credits: { cast: [{ name: 'Актёр Один' }], crew: [] }, keywords: { results: [{ name: 'friendship' }] }, content_ratings: { results: [{ iso_3166_1: 'US', rating: 'TV-14' }] } }; }
+    return { results: Array.from({ length: 20 }, (_, i) => show(1 + (d ? +d[1] : u.pathname.includes('trending') ? 900 : (u.searchParams.get('sort_by') || '').length * 100 + (+(u.searchParams.get('first_air_date.gte') || '0').slice(0, 4)) * 7) + pg * 20 + i)) };
+  }
   const path = u.pathname.replace('/3/', ''), pg = +(u.searchParams.get('page') || 1), m = /^movie\/(\d+)(\/rec.*)?$/.exec(path);
   if (path === 'configuration') return {};
   if (m && !m[2]) { const x = movie(+m[1]); return { ...x, genres: x.genre_ids.map(id => ({ id })), genre_ids: undefined, runtime: 80 + x.id % 80, overview: u.searchParams.get('language') === 'uz-UZ' ? '' : 'Описание фильма', production_companies: [{ name: 'Walt Disney Pictures' }], credits: { cast: [{ name: 'Актёр Один' }, { name: 'Актриса Два' }], crew: [{ job: 'Director', name: 'Режиссёр' }] }, keywords: { keywords: [{ name: 'friendship' }] }, release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: 'PG' }] }] } }; }

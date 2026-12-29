@@ -5,12 +5,17 @@ const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 const { tr, pl, dec } = window.WMI18n;
 const MON = [tr('Январь'),tr('Февраль'),tr('Март'),tr('Апрель'),tr('Май'),tr('Июнь'),tr('Июль'),tr('Август'),tr('Сентябрь'),tr('Октябрь'),tr('Ноябрь'),tr('Декабрь')];
 const month = d => d ? MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : tr('Когда-то');
-const order = L => [...L].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.added || 0) - (a.added || 0));
+/* Сериал, который смотришь сейчас, стоит первым и в своей группе. state: «смотрю, сезон 2» */
+const isTv = f => f.id < 0, now = f => isTv(f) && f.st === 'now';
+const state = f => isTv(f) && f.st ? `${f.st === 'now' ? tr('смотрю') : tr('бросил')}, ${tr('сезон')} ${f.sn || 1}` : '';
+const group = f => now(f) ? tr('Смотрю сейчас') : month(f.date);
+const words = L => { const s = L.filter(isTv).length, n = L.length - s; return [n || !s ? pl(n, 'фильм', 'фильма', 'фильмов') : '', s ? pl(s, 'сериал', 'сериала', 'сериалов') : ''].filter(Boolean).join(', '); };
+const order = L => [...L].sort((a, b) => now(b) - now(a) || (b.date || '').localeCompare(a.date || '') || (b.added || 0) - (a.added || 0));
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
 /* o = {rating, review, note, top, head, link} */
 function head(L, o) {
   const r = L.filter(f => f.rating), avg = r.length ? (r.reduce((s, f) => s + f.rating, 0) / r.length).toFixed(1) : '';
-  return pl(L.length, 'фильм', 'фильма', 'фильмов') + (o.rating && avg ? `, ${tr('средняя оценка')} ` + dec(avg) : '');
+  return words(L) + (o.rating && avg ? `, ${tr('средняя оценка')} ` + dec(avg) : '');
 }
 const pickTop = (L, n) => [...L].sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0)).slice(0, n);
 function text(all, o) {
@@ -18,8 +23,8 @@ function text(all, o) {
   let m = null;
   for (const f of L) {
     let s = '';
-    if (!o.top && month(f.date) !== m) { m = month(f.date); s += `\n<b>${m}</b>\n`; } else if (o.top && m === null) { m = ''; s += '\n'; }
-    s += `• ${esc(f.t)}${f.y ? ` (${f.y})` : ''}${o.rating && f.rating ? `, ${f.rating}/10` : ''}`;
+    if (!o.top && group(f) !== m) { m = group(f); s += `\n<b>${m}</b>\n`; } else if (o.top && m === null) { m = ''; s += '\n'; }
+    s += `• ${isTv(f) ? '📺 ' : ''}${esc(f.t)}${f.y ? ` (${f.y})` : ''}${state(f) ? ', ' + state(f) : ''}${o.rating && f.rating ? `, ${f.rating}/10` : ''}`;
     if (o.review && f.review) s += `\n<i>«${esc(cut(f.review, 700))}»</i>`;
     if (o.note && f.note) s += `\n${esc(cut(f.note, 500))}`;
     out.push(s);
@@ -32,7 +37,7 @@ function text(all, o) {
 }
 function csv(all, o) {
   const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const cols = [['tmdbID', f => f.id], ['Title', f => f.o || f.t], ['TitleLocal', f => f.t], ['Year', f => f.y], ['WatchedDate', f => f.date], ['Rewatch', f => f.re ? 'true' : '']];
+  const cols = [['tmdbID', f => isTv(f) ? '' : f.id], ['Type', f => isTv(f) ? 'series' : 'film'], ['tmdbSeriesID', f => isTv(f) ? -f.id : ''], ['Status', f => isTv(f) ? { now: 'watching', drop: 'dropped' }[f.st] || 'finished' : ''], ['Season', f => f.st ? f.sn || 1 : ''], ['Title', f => f.o || f.t], ['TitleLocal', f => f.t], ['Year', f => f.y], ['WatchedDate', f => f.date], ['Rewatch', f => f.re ? 'true' : '']];
   if (o.rating) cols.push(['Rating10', f => f.rating]);
   if (o.review) cols.push(['Review', f => f.review]);
   if (o.note) cols.push(['Comment', f => f.note], ['With', f => f.with]);
@@ -62,10 +67,10 @@ async function pdf(all, o, onStep) {
       const f = part[k], tx = M + 110, tw = W - tx - M - 90, lines = [];
       const add = (font, color, s, max, lh) => { c.font = font; wrap(c, s, tw, max).forEach(t => lines.push([font, color, t, lh])); };
       add('600 28px system-ui,sans-serif', '#111', f.t, 2, 36);
-      add('22px system-ui,sans-serif', '#66666d', [f.o !== f.t && f.o, f.y].filter(Boolean).join(', '), 1, 30);
+      add('22px system-ui,sans-serif', '#66666d', [f.o !== f.t && f.o, f.y, isTv(f) && tr('сериал'), state(f)].filter(Boolean).join(', '), 1, 30);
       if (o.review && f.review) add('italic 23px system-ui,sans-serif', '#222', '«' + f.review + '»', 14, 32);
       if (o.note && f.note) add('22px system-ui,sans-serif', '#55555c', f.note, 8, 30);
-      const h = Math.max(126, lines.reduce((s, l) => s + l[3], 0)) + 24, nm = month(f.date), title = nm !== m ? 62 : 0;
+      const h = Math.max(126, lines.reduce((s, l) => s + l[3], 0)) + 24, nm = group(f), title = nm !== m ? 62 : 0;
       if (y + h + title > H - 80) await page();
       if (title) { m = nm; c.fillStyle = '#e50914'; c.font = '600 32px Oswald,system-ui,sans-serif'; c.fillText(nm, M, y + 6); y += 62; }
       if (im[k]) c.drawImage(im[k], M, y, 84, 126); else { c.fillStyle = '#e6e6ea'; c.fillRect(M, y, 84, 126); }
@@ -96,7 +101,7 @@ function stats(L) {
   const r = L.filter(f => f.rating), months = Array(12).fill(0), rates = Array(10).fill(0);
   for (const f of L) if (f.date) months[+f.date.slice(5, 7) - 1]++; for (const f of r) rates[f.rating - 1]++;
   const more = R => { const t = R.filter(x => x[1] > 1); return t.length ? t : []; };   // один фильм ещё не любимый режиссёр
-  return { n: L.length, hours: Math.round(L.reduce((s, f) => s + (f.m || 0), 0) / 60), avg: r.length ? r.reduce((s, f) => s + f.rating, 0) / r.length : 0, rated: r.length, fav: L.filter(f => f.fav).length,
+  return { n: L.length, hours: Math.round(L.reduce((s, f) => s + (f.st ? (f.m || 0) * Math.max(0, (f.sn || 1) - 1) / (f.s || 1) : f.m || 0), 0) / 60), avg: r.length ? r.reduce((s, f) => s + f.rating, 0) / r.length : 0, rated: r.length, fav: L.filter(f => f.fav).length,
     genres: top(f => f.g), dir: more(top(f => f.d)), act: more(top(f => f.a)), dec: top(f => f.y ? [Math.floor(f.y / 10) * 10] : []).sort((a, b) => b[0] - a[0]), months, rates };
 }
 /* Картинка 1080×1350: числа, три лучших постера, жанр и режиссёр. Отзывов и комментариев на ней нет */
@@ -107,7 +112,7 @@ async function card(L, s, o) {
   c.textBaseline = 'top'; c.fillStyle = '#fff'; c.font = F(600, 44); c.fillText('WATCH', 70, 64); const lw = c.measureText('WATCH').width; c.fillStyle = '#ff4b55'; c.fillText('MOOD', 70 + lw, 64);
   const fit = (t, w, z, x, y) => { t = String(t); do c.font = F(600, z); while (c.measureText(t).width > w && (z -= 2) > 20); c.fillText(t, x, y); };
   c.fillStyle = '#fff'; fit(o.year ? tr('Мои киноитоги') + ' ' + o.year : tr('Мои киноитоги'), W - 140, 84, 70, 140);
-  const nums = [[s.n, pl(s.n, 'фильм', 'фильма', 'фильмов').replace(/^\S+ /, '')], [s.hours, tr('часов у экрана')], ...(s.avg ? [[dec(s.avg.toFixed(1)), tr('средняя оценка')]] : [])];
+  const nums = [[s.n, o.word], [s.hours, tr('часов у экрана')], ...(s.avg ? [[dec(s.avg.toFixed(1)), tr('средняя оценка')]] : [])];
   nums.forEach(([v, t], i) => { const x = 70 + i * 320; c.fillStyle = '#ffffff1f'; c.beginPath(); c.roundRect(x, 280, 300, 190, 28); c.fill(); c.fillStyle = '#fff'; fit(v, 250, 92, x + 25, 296); c.fillStyle = '#e2e2ea'; fit(t, 250, 32, x + 25, 410); });
   const best = [...L].filter(f => f.p).sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (b.added || 0) - (a.added || 0)).slice(0, 3), im = await Promise.all(best.map(f => load('https://image.tmdb.org/t/p/w342' + f.p)));
   im.forEach((m, i) => { const x = 70 + i * 320; c.save(); c.beginPath(); c.roundRect(x, 510, 300, 450, 24); c.clip(); if (m) c.drawImage(m, x, 510, 300, 450); else { c.fillStyle = '#2b2b30'; c.fillRect(x, 510, 300, 450); c.fillStyle = '#fff'; c.font = F(500, 30); wrap(c, best[i].t, 260, 6).forEach((t, k) => c.fillText(t, x + 20, 530 + k * 40)); } c.restore(); });
@@ -115,5 +120,5 @@ async function card(L, s, o) {
   c.fillStyle = '#e2e2ea'; c.font = F(500, 34); c.fillText(o.bot, 70, H - 76);
   return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(Error('card')), 'image/jpeg', .9));
 }
-window.WMExport = { stats, card, text, csv, pdf, month, order };
+window.WMExport = { stats, card, text, csv, pdf, month, group, state, order };
 })();

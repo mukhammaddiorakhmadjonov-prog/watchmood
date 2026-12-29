@@ -1,7 +1,7 @@
 /* WatchMood: мини-приложение Telegram. Алгоритм в engine.js, экспорт в export.js */
 (function () {
 'use strict';
-const W = window.WatchMood, X = window.WMExport, { tr, pl, lang, dec, decade } = window.WMI18n, TL = lang === 'en' ? 'en' : 'ru', tg = window.Telegram && window.Telegram.WebApp, API = window.WM_API;
+const W = window.WatchMood, X = window.WMExport, T = window.WMSeries, { tr, pl, lang, dec, decade } = window.WMI18n, TL = lang === 'en' ? 'en' : 'ru', tg = window.Telegram && window.Telegram.WebApp, API = window.WM_API;
 const $ = id => document.getElementById(id), main = $('main'), over = $('over');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const pad2 = n => String(n).padStart(2, '0'), dstr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, today = () => dstr(new Date());
@@ -61,16 +61,21 @@ async function tm(path, q = {}) {
   memo.set(u, p); p.catch(() => memo.delete(u));
   return p;
 }
-const detail = id => tm('movie/' + id, { append_to_response: 'credits,keywords,release_dates' });
+const isTv = f => f.id < 0;
+const detail = id => id < 0 ? tm('tv/' + -id, { append_to_response: 'credits,keywords,content_ratings' }).then(T.norm) : tm('movie/' + id, { append_to_response: 'credits,keywords,release_dates' });
+/* Фильмы и сериалы вместе или по отдельности: '' | film | tv. Переключатель виден, когда есть хотя бы один сериал */
+let kd = ''; const ofKind = (f, k = kd) => !k || (k === 'tv') === isTv(f);
+const kinds = (k = kd) => [...films.values()].some(f => isTv(f) && f.status !== 'no') ? `<div class="chips" role="group" aria-label="${tr('Что показать')}">${[['', tr('Всё')], ['film', `🎬 ${tr('Фильмы')}`], ['tv', `📺 ${tr('Сериалы')}`]].map(([v, t]) => `<button class="chip" data-kd="${v}" aria-pressed="${k === v}">${t}</button>`).join('')}</div>` : '';
+const about = i => `${pl(i.s, 'сезон', 'сезона', 'сезонов')}${i.min ? ` · ${tr('серия')} ${i.min} ${tr('мин')}` : ''} · ${i.end ? tr('закончен') : i.off ? tr('закрыт досрочно') : tr('ещё выходит')}`;
 const some = async L => { const r = await Promise.allSettled(L), ok = r.filter(x => x.status === 'fulfilled').map(x => x.value); if (!ok.length && L.length) throw r[0].reason; return ok; };
-const card = m => ({ l: TL, id: m.id, t: m.title || m.original_title, o: m.original_title, y: +(m.release_date || '').slice(0, 4) || undefined, p: m.poster_path || undefined, g: m.genre_ids || (m.genres || []).map(g => g.id) });
+const card = m => ({ l: TL, s: m.number_of_seasons || undefined, id: m.id, t: m.title || m.original_title, o: m.original_title, y: +(m.release_date || '').slice(0, 4) || undefined, p: m.poster_path || undefined, g: m.genre_ids || (m.genres || []).map(g => g.id) });
 const asTmdb = f => ({ id: f.id, title: f.t, original_title: f.o, release_date: f.y ? f.y + '-01-01' : '', genre_ids: f.g || [], poster_path: f.p });
 function certAge(m, age) {
   const R = ((m.release_dates || {}).results || []), get = c => ((R.find(r => r.iso_3166_1 === c) || {}).release_dates || []).map(x => x.certification).find(Boolean);
-  const ru = parseInt(get('RU')), us = { G: 0, PG: 6, 'PG-13': 12, R: 16, 'NC-17': 18 }[get('US')];
+  const ru = parseInt(get('RU')), us = { G: 0, PG: 6, 'PG-13': 12, R: 16, 'NC-17': 18, 'TV-Y': 0, 'TV-G': 0, 'TV-Y7': 6, 'TV-PG': 6, 'TV-14': 14, 'TV-MA': 18 }[get('US')];
   return Number.isFinite(ru) ? ru : us ?? age;
 }
-const eng = (m, trend) => { const f = W.fromTmdb(m, trend); f.age = certAge(m, f.age); f.card = card(m); return f; };
+const eng = (m, trend) => { const f = W.fromTmdb(m, trend); f.age = certAge(m, f.age); f.card = card(m); if (m.id < 0) f.tv = T.info(m); return f; };
 const img = (p, t, w = 'w342') => p ? `<img class="im" loading="lazy" alt="" src="https://image.tmdb.org/t/p/${w}${esc(p)}" data-t="${esc(t)}">` : `<span class="im">${esc(t)}</span>`;
 document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG') { const s = document.createElement('span'); s.className = 'im'; s.textContent = i.dataset.t || ''; i.replaceWith(s); } }, true);
 
@@ -98,7 +103,7 @@ const paint = (html, cls = '') => { over.className = cls; over.innerHTML = html;
 const topBar = (t, b = tr('Закрыть')) => `<div class="top"><h2>${esc(t)}</h2><button class="txt" data-do="back">${b}</button></div>`;
 /* Цвет и значок вместе с текстом: вариант узнаётся, даже если цвет не различается */
 const ICO = { head: { fresh: ['☀️', 45], ok: ['⛅', 200], mush: ['🌫️', 260] }, goal: { exhale: ['😌', 165], laugh: ['😂', 45], feel: ['🥹', 330], drive: ['⚡', 15], nerve: ['😱', 275], think: ['🤔', 215], escape: ['🚀', 245], none: ['🎲', 100] },
-  company: { solo: ['🧘', 215], duo: ['💞', 335], friends: ['🍿', 35], kids: ['🧸', 150] }, time: { short: ['⏱️', 170], normal: ['🎬', 215], any: ['🌙', 265] }, fresh: { 1: ['🔥', 15], 0: ['🤷', 215], '-1': ['💎', 185] },
+  company: { solo: ['🧘', 215], duo: ['💞', 335], friends: ['🍿', 35], kids: ['🧸', 150] }, time: { short: ['⏱️', 170], normal: ['🎬', 215], any: ['🌙', 265] }, kind: { film: ['🎬', 355], tv: ['📺', 215] }, ep: { short: ['⏱️', 170], hour: ['📺', 215], any: ['🎲', 100] }, size: { few: ['🌙', 265], weeks: ['📅', 35], long: ['🏔️', 185], any: ['🎲', 100] }, fresh: { 1: ['🔥', 15], 0: ['🤷', 215], '-1': ['💎', 185] },
   veto: { blood: ['🩸', 355], sad: ['😢', 215], scary: ['👻', 275], brainy: ['🧩', 165], old: ['📼', 35], anim: ['🎨', 320] } };
 const face2 = (step, k) => { const [e, h] = (ICO[step] || {})[k] || ['', 230]; return { cls: 'opt c', st: `style="--h:${h}"`, e: `<i class="e" aria-hidden="true">${e}</i>` }; };
 
@@ -111,10 +116,12 @@ function ctx() {
 }
 
 /* ───────── Вопросы ───────── */
-const MOODQ = [{ k: 'pad' }, { k: 'head', q: tr('Голова сейчас'), o: [['fresh', tr('Свежая')], ['ok', tr('Так себе')], ['mush', tr('Каша')]] },
-  { k: 'goal', q: tr('После фильма хочу…'), o: Object.entries(W.GOALS).map(([k, g]) => [k, k === 'none' ? tr('Не знаю, удиви') : tr(g.name)]) },
+const MOODQ = [{ k: 'kind', q: tr('Фильм или сериал?'), o: [['film', tr('Фильм')], ['tv', tr('Сериал')]] }, { k: 'pad' }, { k: 'head', q: tr('Голова сейчас'), o: [['fresh', tr('Свежая')], ['ok', tr('Так себе')], ['mush', tr('Каша')]] },
+  { k: 'goal', q: tr('После просмотра хочу…'), o: Object.entries(W.GOALS).map(([k, g]) => [k, k === 'none' ? tr('Не знаю, удиви') : tr(g.name)]) },
   { k: 'company', q: tr('С кем смотришь?'), o: Object.entries(W.COMPANY).map(([k, t]) => [k, tr(t)]) },
-  { k: 'time', q: tr('Сколько есть времени?'), o: [['short', tr('До 1 ч 40 мин')], ['normal', tr('Около двух часов')], ['any', tr('Хоть вся ночь')]] },
+  { k: 'time', only: 'film', q: tr('Сколько есть времени?'), o: [['short', tr('До 1 ч 40 мин')], ['normal', tr('Около двух часов')], ['any', tr('Хоть вся ночь')]] },
+  { k: 'ep', only: 'tv', q: tr('Какая длина серии?'), o: [['short', tr('До 35 минут')], ['hour', tr('Около часа')], ['any', tr('Без разницы')]] },
+  { k: 'size', only: 'tv', q: tr('Насколько большой сериал?'), o: [['few', tr('На пару вечеров')], ['weeks', tr('На пару недель')], ['long', tr('Надолго')], ['any', tr('Без разницы')]] },
   { k: 'fresh', q: tr('Что интереснее?'), o: [[1, tr('То, о чём все говорят')], [0, tr('Без разницы')], [-1, tr('Находка, о которой мало кто знает')]] },
   { k: 'veto', q: tr('Чего сегодня точно не надо?') }];
 /* Известные фильмы разных жанров для знакомства, номера TMDB */
@@ -124,10 +131,14 @@ const FINE_MAX = 8;   // больше уточнений за вечер не з
 /* Общие счётчики без привязки к ответам: каждый шаг вечера считается один раз */
 const ev = (k, i = '') => { const q = quiz || {}, s = q.ev ||= {}; if (s[k + i]) return; s[k + i] = 1; post('event', { k }).catch(() => {}); };
 const known = () => W.traitQuota(me) === 0 && !!me.loved;
-function startQuiz(kind, source) {
+const eve = (kind, ask) => MOODQ.filter(s => s.k === 'kind' ? ask : !s.only || s.only === kind);
+/* Для алгоритма у сериала «время не важно»: длину серии и размер проверяем сами по карточке */
+const em = m => m.kind === 'tv' ? { ...m, time: 'any' } : m;
+function startQuiz(kind, source, only) {
   run++; result = null; shown = []; pool = [];
   const intro = [...Array(kind === 'more' ? Math.min(5, W.ITEMS.length - Object.keys(me.asked).length) : W.traitQuota(me)).fill({ k: 'trait' }), ...(me.loved || kind === 'more' ? [] : [{ k: 'love' }])];
-  quiz = { kind, source, steps: kind === 'more' ? intro : [...intro, ...MOODQ], i: 0, mood: { veto: [], fine: {} }, undo: [] };
+  if (source === 'want' && !only) { const w = list('want'); only = !w.some(isTv) ? 'film' : w.every(isTv) ? 'tv' : ''; }
+  quiz = { kind, source, steps: kind === 'more' ? intro : [...intro, ...eve(only || 'film', !only)], i: 0, mood: { kind: only || 'film', veto: [], fine: {} }, undo: [] };
   if (!quiz.steps.length) quiz = null;
   tab = 'pick'; draw(); window.scrollTo(0, 0);
 }
@@ -139,9 +150,9 @@ async function next() {
   if (q.kind === 'more') { quiz = null; tab = 'self'; toast(tr('Профиль уточнён')); return draw(); }
   const my = ++run;
   try {
-    if (!pool.length || q.fresh !== JSON.stringify({ ...q.mood, fine: 0 })) { main.innerHTML = `<p class="load">${tr('Собираю фильмы под этот вечер…')}</p>`; await loadPool(q); q.fresh = JSON.stringify({ ...q.mood, fine: 0 }); }
+    if (!pool.length || q.fresh !== JSON.stringify({ ...q.mood, fine: 0 })) { main.innerHTML = `<p class="load">${q.mood.kind === 'tv' ? tr('Собираю сериалы под твоё настроение…') : tr('Собираю фильмы под этот вечер…')}</p>`; await loadPool(q); q.fresh = JSON.stringify({ ...q.mood, fine: 0 }); }
     if (my !== run) return;
-    const f = q.enough ? null : W.nextFine(view(), pool, q.mood, ctx(), { skip: shown, max: FINE_MAX });
+    const f = q.enough ? null : W.nextFine(view(), pool, em(q.mood), ctx(), { skip: shown, max: FINE_MAX });
     if (f) { q.steps.push({ k: 'fine', q: f }); return draw(); }
     main.innerHTML = `<p class="load">${tr('Выбираю лучшие…')}</p>`;
     await finish(q, my);
@@ -153,33 +164,40 @@ const view = () => ({ ...me, seen: quiz && quiz.mood.again ? [...films.values()]
 /* ───────── Подбор ───────── */
 const LIM = { short: 100, normal: 130 };
 async function fetchPlan(q, only) {
-  const map = new Map(), plan = W.tmdbPlan(me, q.mood, ctx()).filter(b => !only || b.bucket === only), now = today();
+  const tv = q.mood.kind === 'tv', base = W.tmdbPlan(me, em(q.mood), ctx()), map = new Map(), plan = (tv ? T.plan(base, q.mood) : base).filter(b => !only || b.bucket === only), now = today();
   const jobs = plan.flatMap(b => Array.from({ length: b.pages }, (_, i) => tm(b.path.slice(1), { ...b.q, page: i + 1 }).then(r => ({ b, r }))));
   const rank = { day: {}, week: {} }, all = [];
-  for (const { b, r } of await some(jobs)) for (const [i, m] of (r.results || []).entries()) { if (b.path.includes('/day')) rank.day[m.id] = i + 1; if (b.path.includes('/week')) rank.week[m.id] = i + 1; all.push(m); }
-  for (const m of all) if (!map.has(m.id) && !m.adult && m.release_date && m.release_date <= now && (m.genre_ids || []).length) {
+  for (const { b, r } of await some(jobs)) for (const [i, x] of (r.results || []).entries()) { const m = tv ? T.norm(x) : x; if (b.path.includes('/day')) rank.day[m.id] = i + 1; if (b.path.includes('/week')) rank.week[m.id] = i + 1; all.push(m); }
+  for (const m of all) if (!map.has(m.id) && !m.adult && !m.ban && m.release_date && m.release_date <= now && (m.genre_ids || []).length) {
     const d = rank.day[m.id], w = rank.week[m.id], f = eng(m, d || w ? { day: d, week: w, size: 20 } : undefined);
-    f.min = LIM[q.mood.time] || 100; if (q.mood.company === 'kids') f.age = Math.min(f.age, 12); map.set(m.id, f);   // уточнится по карточке фильма
+    f.min = tv ? null : LIM[q.mood.time] || 100; if (q.mood.company === 'kids') f.age = Math.min(f.age, 12); map.set(m.id, f);   // уточнится по карточке фильма
   }
   return [...map.values()];
 }
+const fits = (f, q) => q.mood.kind !== 'tv' || T.fit(f.tv, q.mood);
 async function loadPool(q) {
-  if (q.source === 'want') { pool = (await some(list('want').slice(0, 60).map(f => detail(f.id)))).map(m => eng(m)); return; }
+  if (q.source === 'want') { pool = (await some(list('want').filter(f => ofKind(f, q.mood.kind)).slice(0, 60).map(f => detail(f.id)))).map(m => eng(m)).filter(f => fits(f, q)); return; }
   pool = await fetchPlan(q);
 }
 async function finish(q, my) {
+  const tv = q.mood.kind === 'tv', M = em(q.mood);
   if (q.source !== 'want') {
     if (Object.values(q.mood.fine).some(Boolean)) { const have = new Set(pool.map(f => f.id)); for (const f of await fetchPlan(q, 'точные')) if (!have.has(f.id)) pool.push(f); }
-    const r = W.recommend(view(), pool, q.mood, ctx(), { skip: shown, seed: 1 }), top = r.all.slice(0, 30).map(c => c.film);
+    /* Размер сериала виден только в его карточке, поэтому проверяем больше и добираем, пока не наберётся запас */
+    for (let turn = 0; turn < (tv ? 3 : 1); turn++) {
+    const r = W.recommend(view(), pool, M, ctx(), { skip: shown, seed: 1 }), top = (tv ? r.all.filter(c => !c.film.full).slice(0, 60) : r.all.slice(0, 30)).map(c => c.film);
+    if (!top.length) break;
     for (const c of r.all.filter(c => c.trend > .2).slice(0, 8)) if (!top.includes(c.film)) top.push(c.film);
     const D = new Map((await some(top.filter(f => !f.full).map(f => detail(f.id)))).map(m => [m.id, m]));
-    pool = pool.map(f => { const m = D.get(f.id); if (!m) return f; const n = eng(m, f.trend); n.full = true; return n; });
+    pool = pool.map(f => { const m = D.get(f.id); if (!m) return f; const n = eng(m, f.trend); n.full = true; return n; }).filter(f => !f.full || fits(f, q));
+    if (my !== run || pool.filter(f => f.full && !shown.includes(f.id)).length >= 12) break;
+    }
   } else pool.forEach(f => { f.full = true; });
   if (my !== run) return;
   ev('eve_done');
-  const c = ctx(), base = pool.filter(f => f.full), r = W.recommend(view(), base, q.mood, c, { skip: shown });
-  if (!shown.length && !q.saved) { W.remember(me, q.mood, c); q.saved = true; saveMe(); }
-  result = { mood: q.mood, source: q.source, again: !!q.mood.again, name: r.arch[0].name, picks: r.picks.map(p => ({ role: p.role, why: because(p, r), phi: p.phi.map(x => +x.toFixed(3)), x: p.film.x, g: p.film.g, min: p.film.min, vote: p.film.vote, card: p.film.card })) };
+  const c = ctx(), base = pool.filter(f => f.full), r = W.recommend(view(), base, M, c, { skip: shown });
+  if (!shown.length && !q.saved) { W.remember(me, q.mood, c); for (const h of Object.values(me.habits)) if (h.time) { delete h.time.undefined; if (!Object.keys(h.time).length) delete h.time; } q.saved = true; saveMe(); }
+  result = { mood: q.mood, source: q.source, tv, again: !!q.mood.again, name: r.arch[0].name, picks: r.picks.map(p => ({ role: p.role, why: because(p, r), phi: p.phi.map(x => +x.toFixed(3)), x: p.film.x, g: p.film.g, min: p.film.min, tv: p.film.tv, vote: p.film.vote, card: p.film.card })) };
   shown.push(...r.picks.map(p => p.film.id));
   ls.set('last', { day: today(), result }); draw(); window.scrollTo(0, 0);
 }
@@ -189,12 +207,12 @@ function because(c, r) {
   return a.join(' ') || tr(c.why) + '.';
 }
 async function choose(p) {
-  const n = new Date(), late = n.getHours() < 5, due = new Date(n); if (!late) due.setDate(due.getDate() + 1); due.setHours(late ? 14 : 12, 0, 0, 0);
+  const n = new Date(), late = n.getHours() < 5, due = new Date(n), tv = isTv(p.card); if (tv) due.setDate(due.getDate() + 3); else if (!late) due.setDate(due.getDate() + 1); due.setHours(late && !tv ? 14 : 12, 0, 0, 0);
   const evening = new Date(n); if (late) evening.setDate(evening.getDate() - 1);
   const send = async can => { if (!can) return toast(tr('Без разрешения писать бот не сможет спросить о фильме'));
-    try { await post('ask', { film: p.card.id, title: p.card.t, day: dstr(evening), due: Math.floor(due / 1000), payload: { x: p.x, phi: p.phi, mood: { goal: result.mood.goal }, card: { t: p.card.t, o: p.card.o, y: p.card.y, p: p.card.p, g: p.card.g, added: Date.now() } } });
+    try { await post('ask', { film: p.card.id, title: p.card.t, day: dstr(evening), due: Math.floor(due / 1000), payload: { x: p.x, phi: p.phi, mood: { goal: result.mood.goal }, card: { t: p.card.t, o: p.card.o, y: p.card.y, p: p.card.p, g: p.card.g, s: p.card.s, added: Date.now() } } });
       if (result.chosen && result.chosen !== p.card.id) post('ask/cancel', { film: result.chosen }).catch(() => {});
-      result.chosen = p.card.id; ls.set('last', { day: today(), result }); draw(); toast(tr('Приятного просмотра! Завтра бот спросит, как фильм'));
+      result.chosen = p.card.id; ls.set('last', { day: today(), result }); draw(); toast(tv ? tr('Приятного просмотра! Через 3 дня бот спросит, затянуло ли') : tr('Приятного просмотра! Завтра бот спросит, как фильм'));
     } catch { toast(tr('Нет связи, попробуй ещё раз')); } };
   const u = tg.initDataUnsafe.user || {};
   if (u.allows_write_to_pm || !tg.requestWriteAccess) return send(true);
@@ -211,7 +229,7 @@ function drawPick() {
   if (quiz && !result) return drawQuiz();
   if (result) return drawResult();
   const n = Object.keys(me.asked).length;
-  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${tr('Я тебя помню. Нужно от 11 до 15 быстрых ответов о вечере.')}</p><button class="go wide" data-do="start">${tr('Подобрать фильм')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>`
+  main.innerHTML = known() ? `<div class="hero lit"><h2>${tr('Что посмотрим сегодня?')}</h2><p>${tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p><button class="go wide" data-do="start">${tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>`
     : `<div class="hero lit">${langs()}<h2>${tr('Фильм под твой характер и настроение')}</h2><p>${tr('Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.')}</p><button class="go wide" data-do="start">${n ? tr('Продолжить') : tr('Познакомиться')}</button></div>`;
 }
 const n0 = () => Object.keys(me.asked).length;
@@ -220,9 +238,9 @@ function drawQuiz() {
   t0 = performance.now();
   /* Счётчик свой у каждой части. Уточнений заранее не посчитать: их от 4 до 8, поэтому полоса сразу рассчитана на 8 и назад не едет */
   const same = k => quiz.steps.filter(x => k(x.k)), at = k => quiz.steps.slice(0, quiz.i + 1).filter(x => k(x.k)).length;
-  const isT = k => k === 'trait', isF = k => k === 'fine', isM = k => !['trait', 'love', 'fine'].includes(k);
+  const isT = k => k === 'trait', isF = k => k === 'fine', isM = k => !['trait', 'love', 'fine', 'kind'].includes(k);
   const before = quiz.kind === 'more' || !isT(s.k) ? 0 : n0() - (at(isT) - 1);
-  const [where, num] = isT(s.k) ? [tr('Знакомство'), `${before + at(isT)} ${tr('из')} ${before + same(isT).length}`] : s.k === 'love' ? [tr('Знакомство, последний шаг'), ''] : isF(s.k) ? [tr('Последние уточнения'), `${at(isF)}, ${tr('максимум')} ${FINE_MAX}`] : [tr('Сегодняшний вечер'), `${at(isM)} ${tr('из')} ${same(isM).length}`];
+  const [where, num] = isT(s.k) ? [tr('Знакомство'), `${before + at(isT)} ${tr('из')} ${before + same(isT).length}`] : s.k === 'love' ? [tr('Знакомство, последний шаг'), ''] : s.k === 'kind' ? [tr('Сегодняшний вечер'), ''] : isF(s.k) ? [tr('Последние уточнения'), `${at(isF)}, ${tr('максимум')} ${FINE_MAX}`] : [tr('Сегодняшний вечер'), `${at(isM)} ${tr('из')} ${same(isM).length}`];
   const all = quiz.kind === 'more' ? n : n - same(isF).length + FINE_MAX;
   let b = '', foot = '';
   if (s.k === 'trait') { const it = W.nextItem(me), o = [[1, tr(it.a)], [-1, tr(it.b)]]; if (it.id.charCodeAt(1) % 2) o.reverse();
@@ -231,7 +249,7 @@ function drawQuiz() {
   else if (s.k === 'pad') { let g = ''; for (let r = 2; r >= -2; r--) for (let c = -2; c <= 2; c++) { const h = c < 0 ? 350 - (r + 2) * 6 : 205 - (r + 2) * 40 * (c ? 1 : 0); g += `<button data-v="${c / 2}" data-a="${r / 2}" style="background:hsl(${h} ${c ? 45 + Math.abs(c) * 12 : 6}% ${26 + (r + 2) * 6}%)" aria-label="${[tr('неприятно'), tr('скорее неприятно'), tr('нейтрально'), tr('скорее приятно'), tr('приятно')][c + 2]}, ${[tr('сил нет'), tr('сил мало'), tr('сил средне'), tr('бодро'), tr('очень бодро')][r + 2]}"></button>`; }
     b = `<h2>${tr('Как ты сейчас? Нажми на клетку')}</h2><p class="mid">${tr('Много энергии')}</p><div class="padw"><span>${tr('Неприятно')}</span><div class="pad">${g}</div><span>${tr('Приятно')}</span></div><p class="mid" style="margin:0">${tr('Мало энергии')}</p>`; }
   else if (s.k === 'fine') { b = `<h2>${tr('Сегодня скорее…')}</h2><div class="opts two"><button class="opt c" style="--h:265" data-fine="1">${tr(s.q.a)}</button><button class="opt c" style="--h:185" data-fine="-1">${tr(s.q.b)}</button><button class="opt alt" data-fine="0">${tr('Всё равно')}</button></div>`; foot = `<button class="sec hot" data-do="enough">${tr('Хватит, показывай')}</button>`; }
-  else if (s.k === 'veto') { b = `<h2>${s.q}</h2><p class="sub" style="margin-top:8px">${tr('Можно выбрать несколько или ничего.')}</p><div class="opts grid">${Object.entries(W.VETO).map(([k, v]) => { const c = face2('veto', k); return `<button class="${c.cls} tick" ${c.st} data-veto="${k}" aria-pressed="${m.veto.includes(k)}">${c.e}<span>${tr(v.name)}</span></button>`; }).join('')}</div><button class="tog" data-do="again" aria-pressed="${!!m.again}">${tr('Можно то, что уже смотрел')}</button>`; foot = `<button class="go" data-do="veto">${tr('Дальше')}</button>`; }
+  else if (s.k === 'veto') { b = `<h2>${s.q}</h2><p class="sub" style="margin-top:8px">${tr('Можно выбрать несколько или ничего.')}</p><div class="opts grid">${Object.entries(W.VETO).map(([k, v]) => { const c = face2('veto', k); return `<button class="${c.cls} tick" ${c.st} data-veto="${k}" aria-pressed="${m.veto.includes(k)}">${c.e}<span>${tr(v.name)}</span></button>`; }).join('')}</div><button class="tog" data-do="again" aria-pressed="${!!m.again}">${tr('Можно то, что уже смотрел')}</button>${m.kind === 'tv' ? `<button class="tog" data-do="done" aria-pressed="${!!m.done}">${tr('Только законченные сериалы')}</button>` : ''}`; foot = `<button class="go" data-do="veto">${tr('Дальше')}</button>`; }
   else { const u = ['company', 'time'].includes(s.k) ? W.usual(me, s.k, ctx()) : null; b = `<h2>${s.q}</h2><div class="opts">${s.o.map(([k, t]) => { const c = face2(s.k, k); return `<button class="${c.cls}" ${c.st} data-o="${k}">${c.e}<span>${t}${u === String(k) ? `<small>${tr('как обычно')}</small>` : ''}</span></button>`; }).join('')}</div>`; }
   main.innerHTML = `<div class="bar"><i style="width:${100 * quiz.i / all}%"></i></div><div class="meta"><span>${where}</span><span>${num}</span></div>${b}<div class="foot" style="margin-top:18px"><button class="txt" data-do="${quiz.undo.length ? 'undo' : 'quit'}">${quiz.undo.length ? `← ${tr('Назад')}` : `✕ ${tr('Выйти')}`}</button>${foot}</div>`;
 }
@@ -244,28 +262,29 @@ async function drawLove() {
 function drawResult() {
   const R = result, P = R.picks;
   main.innerHTML = `<div class="meta" style="margin-bottom:6px"><span>${R.source === 'want' ? tr('Из твоего списка') : tr('Твой вечер')}</span></div><h2 style="margin-bottom:18px">${esc(tr(R.name))}</h2>${P.map((p, i) => { const f = films.get(p.card.id), ch = R.chosen === p.card.id;
-    return `<article class="pick"><button data-film="${i}" style="padding:0" aria-label="${esc(p.card.t)}, ${tr('подробнее')}">${img(p.card.p, p.card.t)}</button><div><span class="role" style="--h:${[355, 265, 25, 185, 45][i % 5]}">${esc(tr(p.role))}</span><h3>${esc(p.card.t)}</h3><p class="sub">${[p.card.o !== p.card.t && esc(p.card.o), p.card.y, p.min && p.min + ` ${tr('мин')}`, p.vote && '★ ' + dec(p.vote.toFixed(1))].filter(Boolean).join(' · ')}</p><p>${esc(p.why)}</p><button class="more" data-film="${i}">${tr('Описание и озвучка ›')}</button></div><div class="acts"><button class="${ch ? 'sec' : 'go'}" data-choose="${i}" ${ch ? 'disabled' : ''}>${ch ? `✓ ${tr('Смотрю сегодня')}` : `▶ ${tr('Смотрю сегодня')}`}</button><button class="sec" data-want="${i}" ${f && f.status !== 'no' ? 'disabled' : ''}>${f && f.status === 'want' ? `✓ ${tr('В списке')}` : `🔖 ${tr('Хочу позже')}`}</button><button class="sec" data-seen="${i}">${f && f.status === 'seen' ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Уже смотрел')}`}</button><button class="sec" data-not="${i}" ${f && f.hide ? 'disabled' : ''}>👎 ${tr('Не моё')}</button>${ch ? `<button class="go" style="grid-column:1/-1" data-watch="${i}">▶ ${tr('Смотреть')}</button>` : ''}</div></article>`; }).join('') || `<p class="sub">${tr('Под такие условия больше ничего не нашлось.')} ${R.source === 'want' ? tr('Добавь фильмов в список или начни обычный подбор.') : tr('Начни новый вечер и сними запрет или дай больше времени.')}</p>`}
-  <div class="foot" style="margin-top:12px">${quiz && P.length ? `<button class="go" data-do="five">${tr('Ещё 5 фильмов')}</button>` : ''}<button class="sec" data-do="newday">↻ ${tr('Новый подбор')}</button></div>`;
+    return `<article class="pick"><button data-film="${i}" style="padding:0" aria-label="${esc(p.card.t)}, ${tr('подробнее')}">${img(p.card.p, p.card.t)}</button><div><span class="role" style="--h:${[355, 265, 25, 185, 45][i % 5]}">${esc(tr(p.role))}</span><h3>${esc(p.card.t)}</h3><p class="sub">${[p.card.o !== p.card.t && esc(p.card.o), p.card.y, p.tv ? about(p.tv) : p.min && p.min + ` ${tr('мин')}`, p.vote && '★\u00a0' + dec(p.vote.toFixed(1))].filter(Boolean).join(' · ')}</p><p>${esc(p.why)}</p><button class="more" data-film="${i}">${tr('Описание и озвучка ›')}</button></div><div class="acts"><button class="${ch ? 'sec' : 'go'}" data-choose="${i}" ${ch ? 'disabled' : ''}>${ch ? '✓' : '▶'} ${R.tv ? tr('Начну сегодня') : tr('Смотрю сегодня')}</button><button class="sec" data-want="${i}" ${f && f.status !== 'no' ? 'disabled' : ''}>${f && f.status === 'want' ? `✓ ${tr('В списке')}` : `🔖 ${tr('Хочу позже')}`}</button><button class="sec" data-seen="${i}">${f && f.status === 'seen' ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Уже смотрел')}`}</button><button class="sec" data-not="${i}" ${f && f.hide ? 'disabled' : ''}>👎 ${tr('Не моё')}</button>${ch ? `<button class="go" style="grid-column:1/-1" data-watch="${i}">▶ ${tr('Смотреть')}</button>` : ''}</div></article>`; }).join('') || `<p class="sub">${tr('Под такие условия больше ничего не нашлось.')} ${R.source === 'want' ? tr('Добавь фильмов в список или начни обычный подбор.') : R.tv ? tr('Начни новый подбор и выбери другую длину серии или размер.') : tr('Начни новый вечер и сними запрет или дай больше времени.')}</p>`}
+  <div class="foot" style="margin-top:12px">${quiz && P.length ? `<button class="go" data-do="five">${R.tv ? tr('Ещё 5 сериалов') : tr('Ещё 5 фильмов')}</button>` : ''}<button class="sec" data-do="newday">↻ ${tr('Новый подбор')}</button></div>`;
 }
 const G = { 28: tr('боевик'), 12: tr('приключения'), 16: tr('мультфильм'), 35: tr('комедия'), 80: tr('криминал'), 99: tr('документальный'), 18: tr('драма'), 10751: tr('семейный'), 14: tr('фэнтези'), 36: tr('история'), 27: tr('ужасы'), 10402: tr('музыка'), 9648: tr('детектив'), 10749: tr('мелодрама'), 878: tr('фантастика'), 53: tr('триллер'), 10752: tr('военный'), 37: tr('вестерн') };
 let seg = 'seen', found = null, sq = '', st;
-const row = (f, r) => `<button class="row" data-open="${f.id}">${img(f.p, f.t, 'w92')}<span><b>${esc(f.t)}</b><small>${[f.o !== f.t && esc(f.o), f.y].filter(Boolean).join(', ')}${f.review ? ` · ${tr('есть отзыв')}` : ''}</small></span><span class="num">${r ?? f.rating ?? ''}</span></button>`;
+const TG = { 10759: tr('приключения'), 16: tr('мультфильм'), 35: tr('комедия'), 80: tr('криминал'), 99: tr('документальный'), 18: tr('драма'), 10751: tr('семейный'), 10762: tr('детский'), 9648: tr('детектив'), 10765: tr('фантастика'), 10766: tr('мыльная опера'), 10768: tr('военный'), 37: tr('вестерн') };
+const row = (f, r) => `<button class="row" data-open="${f.id}">${img(f.p, f.t, 'w92')}<span><b>${esc(f.t)}</b><small>${[f.o !== f.t && esc(f.o), f.y].filter(Boolean).join(', ')}${isTv(f) ? ` · 📺 ${tr('сериал')}` : ''}${f.status === 'seen' && X.state(f) ? ', ' + X.state(f) : ''}${f.review ? ` · ${tr('есть отзыв')}` : ''}</small></span><span class="num">${r ?? f.rating ?? ''}</span></button>`;
 function drawMine() {
-  const S = list('seen'), L = seg === 'seen' ? X.order(S) : seg === 'want' ? list('want').sort((a, b) => (b.added || 0) - (a.added || 0)) : S.filter(f => f.fav);
+  const S = list('seen').filter(f => ofKind(f)), N = list('want').filter(f => ofKind(f)), L = seg === 'seen' ? X.order(S) : seg === 'want' ? N.sort((a, b) => (b.added || 0) - (a.added || 0)) : S.filter(f => f.fav);
   let m = null;
   main.innerHTML = `<h2>${tr('Моё кино')}</h2><p class="sub" style="margin:4px 0 14px">${S.length ? pl(S.length, 'просмотр', 'просмотра', 'просмотров') : tr('Дневник пока пуст')}</p>
   <div class="foot" style="justify-content:flex-start;gap:10px"><button class="go" data-do="swipe">👆 ${tr('Пополнить свайпами')}</button>${S.length ? `<button class="sec" data-do="export">📤 ${tr('Поделиться')}</button><button class="sec" data-do="stats">📊 ${tr('Статистика')}</button>` : ''}</div>
-  <label style="margin-top:14px"><input id="find" type="search" placeholder="${tr('Найти фильм по названию')}" value="${esc(sq)}" aria-label="${tr('Найти фильм по названию')}"></label><div id="found"></div>
-  <div class="tiles">${[['seen', tr('Дневник'), '📔', 265, S.length], ['want', tr('Хочу посмотреть'), '🔖', 35, list('want').length], ['fav', tr('Любимые'), '❤️', 335, S.filter(f => f.fav).length]].map(([k, t, e, h, n]) => `<button style="--h:${h}" data-seg="${k}" aria-pressed="${seg === k}"><b>${n}</b><span><i aria-hidden="true">${e}</i> ${t}</span></button>`).join('')}</div>
+  <label style="margin-top:14px"><input id="find" type="search" placeholder="${tr('Найти фильм или сериал')}" value="${esc(sq)}" aria-label="${tr('Найти фильм или сериал')}"></label><div id="found"></div>${kinds() ? `<div style="height:12px"></div>${kinds()}` : ''}
+  <div class="tiles">${[['seen', tr('Дневник'), '📔', 265, S.length], ['want', tr('Хочу посмотреть'), '🔖', 35, N.length], ['fav', tr('Любимые'), '❤️', 335, S.filter(f => f.fav).length]].map(([k, t, e, h, n]) => `<button style="--h:${h}" data-seg="${k}" aria-pressed="${seg === k}"><b>${n}</b><span><i aria-hidden="true">${e}</i> ${t}</span></button>`).join('')}</div>
   ${seg === 'want' && L.length > 1 ? `<button class="sec" data-do="fromwant">${tr('Подбери из этого под настроение')}</button>` : ''}
-  ${L.map(f => { const h = seg === 'seen' && X.month(f.date) !== m ? (m = X.month(f.date), `<h3 class="month">${m}</h3>`) : ''; return h + row(f); }).join('') || `<p class="sub" style="padding:24px 0">${{ seen: tr('Отметь свайпами, что уже смотрел. За пару минут наберутся десятки фильмов.'), want: tr('Сюда попадут фильмы, которые ты отложишь на потом.'), fav: tr('Открой фильм в дневнике и отметь его любимым.') }[seg]}</p>`}`;
+  ${L.map(f => { const h = seg === 'seen' && X.group(f) !== m ? (m = X.group(f), `<h3 class="month">${m}</h3>`) : ''; return h + row(f); }).join('') || `<p class="sub" style="padding:24px 0">${{ seen: kd === 'tv' ? tr('Отметь свайпами, какие сериалы уже смотрел.') : tr('Отметь свайпами, что уже смотрел. За пару минут наберутся десятки фильмов.'), want: tr('Сюда попадут фильмы, которые ты отложишь на потом.'), fav: tr('Открой фильм в дневнике и отметь его любимым.') }[seg]}</p>`}`;
   drawFound();
 }
 function drawFound() { const el = $('found'); if (el) el.innerHTML = !sq ? '' : found ? found.map(f => row(f, { seen: '✓', want: '＋' }[(films.get(f.id) || {}).status] || '')).join('') || `<p class="sub" style="padding:12px 0">${tr('Ничего не нашлось')}</p>` : `<p class="sub" style="padding:12px 0">${tr('Ищу…')}</p>`; }
 document.addEventListener('input', e => {
   if (e.target.id !== 'find') return;
   sq = e.target.value.trim(); found = null; clearTimeout(st); drawFound();
-  if (sq) st = setTimeout(async () => { const q = sq; let r; try { r = (await tm('search/movie', { query: q, include_adult: false })).results.slice(0, 12).map(card); } catch { r = []; toast(tr('Поиск не ответил')); } if (q === sq) { found = r; drawFound(); } }, 400);
+  if (sq) st = setTimeout(async () => { const q = sq; let r; try { const Q = { query: q, include_adult: false }, R = await some([...(kd === 'tv' ? [] : [tm('search/movie', Q).then(r => r.results)]), ...(kd === 'film' ? [] : [tm('search/tv', Q).then(r => r.results.map(T.norm))])]); r = []; for (let i = 0; i < 12; i++) for (const l of R) if (l[i] && r.length < 14) r.push(card(l[i])); } catch { r = []; toast(tr('Поиск не ответил')); } if (q === sq) { found = r; drawFound(); } }, 400);
 });
 const KIND = [['Сангвиник', tr('бодрый, общительный, быстро отхожу')], ['Холерик', tr('энергичный, вспыльчивый, всё остро')], ['Флегматик', tr('спокойный, ровный, без спешки')], ['Меланхолик', tr('тихий, чувствительный, долго переживаю')]];
 const LOGO = '<svg viewBox="0 0 24 24" role="img" aria-label="TMDB"><path d="M6.62 12a2.291 2.291 0 0 1 2.292-2.295h-.013A2.291 2.291 0 0 1 11.189 12a2.291 2.291 0 0 1-2.29 2.291h.013A2.291 2.291 0 0 1 6.62 12zm10.72-4.062h4.266a2.291 2.291 0 0 0 2.29-2.291 2.291 2.291 0 0 0-2.29-2.296H17.34a2.291 2.291 0 0 0-2.291 2.296 2.291 2.291 0 0 0 2.29 2.29zM2.688 20.645h8.285a2.291 2.291 0 0 0 2.291-2.292 2.291 2.291 0 0 0-2.29-2.295H2.687a2.291 2.291 0 0 0-2.291 2.295 2.291 2.291 0 0 0 2.29 2.292zm10.881-6.354h.81l1.894-4.586H15.19l-1.154 3.008h-.013l-1.135-3.008h-1.154zm4.208 0h1.011V9.705h-1.011zm2.878 0h3.235v-.93h-2.223v-.933h1.99v-.934h-1.99v-.855h2.107v-.934h-3.112zM1.31 7.941h1.01V4.247h1.31v-.895H0v.895h1.31zm3.747 0h1.011V5.959h1.958v1.984h1.011v-4.59h-1.01v1.711H6.061V3.351H5.057zm5.348 0h3.242v-.933H11.41v-.934h1.99v-.933h-1.99v-.856h2.107v-.934h-3.112zM.162 14.296h1.005v-3.52h.013l1.167 3.52h.765l1.206-3.52h.013v3.52h1.011v-4.59H3.82L2.755 12.7h-.013L1.686 9.705H.156zm14.534 6.353h1.641a3.188 3.188 0 0 0 .98-.149 2.531 2.531 0 0 0 .824-.437 2.123 2.123 0 0 0 .567-.713 2.193 2.193 0 0 0 .223-.983 2.399 2.399 0 0 0-.218-1.07 1.958 1.958 0 0 0-.586-.716 2.405 2.405 0 0 0-.873-.392 4.349 4.349 0 0 0-1.046-.13h-1.519zm1.013-3.656h.596a2.26 2.26 0 0 1 .606.08 1.514 1.514 0 0 1 .503.244 1.167 1.167 0 0 1 .34.412 1.28 1.28 0 0 1 .13.587 1.546 1.546 0 0 1-.13.658 1.127 1.127 0 0 1-.347.433 1.41 1.41 0 0 1-.518.238 2.797 2.797 0 0 1-.649.07h-.538zm4.686 3.656h1.88a2.997 2.997 0 0 0 .613-.064 1.735 1.735 0 0 0 .554-.214 1.221 1.221 0 0 0 .402-.39 1.105 1.105 0 0 0 .155-.606 1.188 1.188 0 0 0-.071-.415 1.01 1.01 0 0 0-.204-.34 1.087 1.087 0 0 0-.317-.24 1.297 1.297 0 0 0-.413-.13v-.012a1.203 1.203 0 0 0 .575-.366.962.962 0 0 0 .216-.648 1.081 1.081 0 0 0-.149-.603 1.022 1.022 0 0 0-.389-.354 1.673 1.673 0 0 0-.54-.169 4.463 4.463 0 0 0-.6-.041h-1.712zm1.011-3.734h.687a1.4 1.4 0 0 1 .24.022.748.748 0 0 1 .22.075.432.432 0 0 1 .16.147.418.418 0 0 1 .061.236.47.47 0 0 1-.055.233.433.433 0 0 1-.146.156.62.62 0 0 1-.204.084 1.058 1.058 0 0 1-.23.026h-.745zm0 1.835h.765a1.96 1.96 0 0 1 .266.02 1.015 1.015 0 0 1 .26.07.519.519 0 0 1 .204.152.406.406 0 0 1 .08.26.481.481 0 0 1-.06.253.519.519 0 0 1-.16.168.62.62 0 0 1-.217.09 1.155 1.155 0 0 1-.237.027H21.4z"/></svg>';
@@ -303,43 +322,43 @@ function usualDub(D) {
 function dubBox(f, D) {
   if (lang === 'en') return '';
   const box = h => `<section class="dub"><h3>🎧 ${tr('Озвучка')}</h3>${h}</section>`, y = +(D.release_date || '').slice(0, 4), g = f.g || [];
-  if (D.original_language === 'ru') return box(`<p>${tr('Фильм снят на русском, озвучка не нужна.')}</p>`);
-  const u = usualDub(D), P = [];
+  if (D.original_language === 'ru') return box(`<p>${tr('Снято на русском, озвучка не нужна.')}</p>`);
+  const u = isTv(f) ? null : usualDub(D), P = [];
   if (u) P.push(`<p>${tr('Официальный дубляж для')} ${u.who} ${tr('в те годы обычно делали:')} <b>${u.studio}</b>.</p><p class="sub">${tr('Это общее правило, а не проверка этого фильма.')}</p>`);
   else P.push(`<p>${tr('Какая студия делала официальный дубляж, я не знаю. Проверь по кнопке ниже.')}</p>`);
   P.push(`<p><b>${tr('Что выбрать.')}</b> ${g.includes(16) || g.includes(10751) ? tr('Для мультфильма и семейного кино лучше полный дубляж: не нужно читать, и детям проще.') : g.includes(35) ? tr('В комедии многое держится на шутках: начни с официального дубляжа, а если шутки не заходят, включи оригинал с субтитрами.') : g.includes(10402) ? tr('В музыкальном кино лучше оригинал с субтитрами: песни останутся настоящими.') : g.includes(28) || g.includes(12) ? tr('В зрелищном кино удобнее дубляж: субтитры отвлекают от картинки.') : tr('Здесь важна игра актёров: лучше оригинал с субтитрами или официальный дубляж.')}</p>`);
   if (y >= 2022) P.push(`<p class="sub">${tr('С 2022 года крупные американские студии делают русский дубляж для СНГ в основном в Казахстане и Грузии. Остальные озвучки часто сделаны без разрешения, и качество у них разное.')}</p>`);
-  return box(P.join('') + `<button class="sec" data-find="${esc(`${f.t} ${f.y || ''} официальный дубляж студия озвучка`)}">🔎 ${tr('Найти студию и озвучки')}</button>`);
+  return box(P.join('') + `<button class="sec" data-find="${esc(`${f.t} ${f.y || ''}${isTv(f) ? ' сериал' : ''} официальный дубляж студия озвучка`)}">🔎 ${tr('Найти студию и озвучки')}</button>`);
 }
 
-/* ───────── Карточка фильма ───────── */
 /* ───────── Статистика дневника ───────── */
 /* Длительность, режиссёр и актёры дочитываются один раз и хранятся в записи фильма: m, d, a */
-const extra = D => ({ m: D.runtime || 0, d: (D.credits.crew || []).filter(c => c.job === 'Director').slice(0, 2).map(c => c.name), a: (D.credits.cast || []).slice(0, 4).map(c => c.name) });
+const extra = D => ({ ...(D.id < 0 ? { s: D.number_of_seasons } : {}), m: D.id < 0 ? (D.number_of_episodes || 0) * (D.runtime || 0) : D.runtime || 0, d: (D.credits.crew || []).filter(c => c.job === 'Director').slice(0, 2).map(c => c.name), a: (D.credits.cast || []).slice(0, 4).map(c => c.name) });
 function openStats() {
-  let y = '', done = 0, need = 0, work = false, alive = true, card = null;
-  const S = () => list('seen'), pickL = () => y ? S().filter(f => (f.date || '').startsWith(y)) : S();
+  let y = '', k = kd, done = 0, need = 0, work = false, alive = true, card = null;
+  const S = () => list('seen'), pickL = () => S().filter(f => ofKind(f, k) && (!y || (f.date || '').startsWith(y)));
+  const word = A => k === 'tv' || A.length && A.every(isTv) ? pl(A.length, 'сериал', 'сериала', 'сериалов').replace(/^\S+ /, '') : A.some(isTv) ? tr('фильмов и сериалов') : pl(A.length, 'фильм', 'фильма', 'фильмов').replace(/^\S+ /, '');
   const bars = (t, L, h) => L.length ? `<div class="sbox"><h3>${t}</h3>${L.map(([k, n]) => `<div class="tb"><span>${esc(k)}</span><i style="width:${100 * n / L[0][2]}%;--h:${h}"></i><span>${n}</span></div>`).join('')}</div>` : '';
   const L = { draw() {
     const A = pickL(), s = X.stats(A), years = [...new Set(S().map(f => (f.date || '').slice(0, 4)).filter(Boolean))].sort().reverse(), mx = R => { const m = Math.max(1, ...R.map(r => r[1])); return R.map(r => [...r, m]); };
     const g = mx(s.genres.filter(([k]) => G[k]).slice(0, 5).map(([k, n]) => [G[k], n])), M = Math.max(1, ...s.months), Q = Math.max(1, ...s.rates);
     const tile = (v, t, h) => `<div style="--h:${h}"><b>${v}</b><span>${t}</span></div>`;
-    paint(`${topBar(tr('Статистика'))}<div class="chips">${[['', tr('Всё время')], ...years.map(v => [v, v])].map(([k, t]) => `<button class="chip" data-year="${k}" aria-pressed="${y === k}">${t}</button>`).join('')}</div>
-    ${need > done ? `<p class="sub" role="status">${tr('Собираю данные о фильмах:')} ${done} / ${need}</p>` : ''}
-    ${A.length ? `<div class="stat">${tile(s.n, pl(s.n, 'фильм', 'фильма', 'фильмов').replace(/^\S+ /, ''), 265)}${tile(s.hours, tr('часов у экрана'), 185)}${tile(s.avg ? dec(s.avg.toFixed(1)) : '–', tr('средняя оценка'), 45)}${tile(s.fav, tr('любимых'), 335)}</div>
+    paint(`${topBar(tr('Статистика'))}<div class="chips">${[['', tr('Всё время')], ...years.map(v => [v, v])].map(([k, t]) => `<button class="chip" data-year="${k}" aria-pressed="${y === k}">${t}</button>`).join('')}</div>${S().some(isTv) ? kinds(k) : ''}
+    ${need > done ? `<p class="sub" role="status">${tr('Собираю данные:')} ${done} / ${need}</p>` : ''}
+    ${A.length ? `<div class="stat">${tile(s.n, word(A), 265)}${tile(s.hours, tr('часов у экрана'), 185)}${tile(s.avg ? dec(s.avg.toFixed(1)) : '–', tr('средняя оценка'), 45)}${tile(s.fav, tr('любимых'), 335)}</div>
     <button class="go wide" data-card ${work || need > done ? 'disabled' : ''}>${work ? tr('Рисую картинку…') : `🖼 ${tr('Картинка с итогами для друзей')}`}</button>
-    ${bars(tr('Любимые жанры'), g, 265)}${bars(tr('Режиссёры'), mx(s.dir.slice(0, 5)), 25)}${bars(tr('Актёры'), mx(s.act.slice(0, 5)), 185)}${bars(tr('Из каких лет фильмы'), mx(s.dec.map(([k, n]) => [decade(k), n])), 150)}
+    ${bars(tr('Любимые жанры'), g, 265)}${bars(tr('Режиссёры'), mx(s.dir.slice(0, 5)), 25)}${bars(tr('Актёры'), mx(s.act.slice(0, 5)), 185)}${bars(tr('Годы выхода'), mx(s.dec.map(([k, n]) => [decade(k), n])), 150)}
     ${s.rated ? `<div class="sbox"><h3>${tr('Какие оценки ставлю')}</h3><div class="cols">${s.rates.map((n, i) => `<div><small>${n || ''}</small><i style="height:${70 * n / Q}px;--h:45"></i><span>${i + 1}</span></div>`).join('')}</div></div>` : ''}
-    ${y ? `<div class="sbox"><h3>${tr('По месяцам')}</h3><div class="cols">${s.months.map((n, i) => `<div><small>${n || ''}</small><i style="height:${70 * n / M}px;--h:335"></i><span>${i + 1}</span></div>`).join('')}</div></div>` : `<p class="sub" style="margin-top:20px;font-size:14px">${tr('В итоги года попадают фильмы, у которых указана дата просмотра. Её можно добавить в карточке фильма.')}</p>`}`
-    : `<p class="sub" style="margin-top:20px">${tr('Здесь пока нет фильмов.')}</p>`}`);
+    ${y ? `<div class="sbox"><h3>${tr('По месяцам')}</h3><div class="cols">${s.months.map((n, i) => `<div><small>${n || ''}</small><i style="height:${70 * n / M}px;--h:335"></i><span>${i + 1}</span></div>`).join('')}</div></div>` : `<p class="sub" style="margin-top:20px;font-size:14px">${tr('В итоги года попадает то, у чего указана дата просмотра. Её можно добавить в карточке.')}</p>`}${A.some(isTv) ? `<p class="sub" style="margin-top:12px;font-size:14px">${tr('Часы сериалов посчитаны примерно: по числу серий и их длине.')}</p>` : ''}`
+    : `<p class="sub" style="margin-top:20px">${tr('Здесь пока пусто.')}</p>`}`);
   },
   redraw() { const t = over.scrollTop; L.draw(); over.scrollTop = t; }, close() { alive = false; },
   async click(b) { const d = b.dataset;
-    if (d.year != null) { y = d.year; return L.draw(); }
+    if (d.year != null) { y = d.year; return L.draw(); } if (d.kd != null) { k = d.kd; return L.draw(); }
     if (!('card' in d) || work) return;
     work = true; L.redraw();
     try { const A = pickL(), s = X.stats(A), gs = s.genres.find(([k]) => G[k]);
-      await api('export/card', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await X.card(A, s, { year: y, genre: gs && G[gs[0]], bot: '@' + info.bot }) }); toast(tr('Готово, смотри чат с ботом')); buzz('medium');
+      await api('export/card', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await X.card(A, s, { word: word(A), year: y, genre: gs && G[gs[0]], bot: '@' + info.bot }) }); toast(tr('Готово, смотри чат с ботом')); buzz('medium');
     } catch (e) { if (e.message === 'closed') { toast(tr('Разреши боту писать тебе и повтори')); try { tg.requestWriteAccess(); } catch {} } else { console.error(e); toast(tr('Не отправилось, попробуй ещё раз')); } }
     work = false; if (alive && layers[layers.length - 1] === L) L.redraw(); } };
   const on = () => alive && layers[layers.length - 1] === L;
@@ -349,40 +368,46 @@ function openStats() {
   open(L);
 }
 const uzMemo = new Map();
-const aboutUz = id => { if (!uzMemo.has(id)) { const p = api('about/' + id); uzMemo.set(id, p); p.catch(() => uzMemo.delete(id)); } return uzMemo.get(id); };
+const aboutUz = id => { if (!uzMemo.has(id)) { const p = api('about/' + (id < 0 ? 'tv/' + -id : id)); uzMemo.set(id, p); p.catch(() => uzMemo.delete(id)); } return uzMemo.get(id); };
 /* Поиск в браузере: озвучка и «Смотреть» */
 const web = q => { const u = 'https://www.google.com/search?q=' + encodeURIComponent(q); try { tg.openLink(u); } catch { window.open(u, '_blank'); } };
-const watchQ = f => [f.t, f.y, tr('фильм смотреть онлайн')].filter(Boolean).join(' ');
+const watchQ = f => (isTv(f) ? [f.t, f.st === 'now' && f.sn > 1 ? `${tr('сезон')} ${f.sn}` : f.y, tr('сериал смотреть онлайн')] : [f.t, f.y, tr('фильм смотреть онлайн')]).filter(Boolean).join(' ');
 /* Список «Хочу посмотреть» с главного экрана: сразу фильмы, подбор по настроению отдельной кнопкой */
 function openWant() {
-  open({ draw() { const L = list('want').sort((a, b) => (b.added || 0) - (a.added || 0));
-    paint(`${topBar(tr('Хочу посмотреть'))}${L.length ? `<p class="sub">${tr('Нажми на фильм, чтобы открыть его карточку.')}</p>` : `<p class="sub">${tr('Здесь пока нет фильмов.')}</p>`}
-    ${L.length > 1 ? `<button class="go wide" style="margin:14px 0 4px" data-mood>${tr('Не могу выбрать, подбери под настроение')}</button><p class="sub" style="font-size:14px;margin-bottom:14px">${tr('Задам от 11 до 15 вопросов о вечере и выберу только из этого списка.')}</p>` : ''}${L.map(f => row(f)).join('')}`); },
-  click(b) { if ('mood' in b.dataset) { back(); startQuiz('eve', 'want'); } } });
+  let k = '';
+  open({ draw() { const A = list('want'), L = A.filter(f => ofKind(f, k)).sort((a, b) => (b.added || 0) - (a.added || 0)), mix = A.some(isTv) && !A.every(isTv);
+    paint(`${topBar(tr('Хочу посмотреть'))}${L.length ? `<p class="sub">${tr('Нажми на название, чтобы открыть карточку.')}</p>` : `<p class="sub">${tr('Здесь пока пусто.')}</p>`}
+    ${L.length > 1 ? `<button class="go wide" style="margin:14px 0 4px" data-mood>${tr('Не могу выбрать, подбери под настроение')}</button><p class="sub" style="font-size:14px;margin-bottom:14px">${tr('Задам вопросы о вечере, не больше 17, и выберу только из этого списка.')}</p>` : ''}${mix ? kinds(k) : ''}${L.map(f => row(f)).join('')}`); },
+  click(b) { if (b.dataset.kd != null) { k = b.dataset.kd; return this.draw(); } if ('mood' in b.dataset) { back(); startQuiz('eve', 'want', k); } } });
 }
+/* ───────── Карточка фильма или сериала ───────── */
 function openFilm(base) {
   let D = null, bad = false, uz = lang === 'uz' ? null : 0; const cur = () => films.get(base.id) || { ...base, status: undefined };
   const L = { draw() {
     const f = cur(), S = f.status === 'seen';
-    paint(`${topBar('', tr('Закрыть'))}<div class="fh">${img(f.p, f.t)}<div><h2 style="font-size:25px">${esc(f.t)}</h2><p class="sub">${f.o !== f.t ? esc(f.o) : ''}</p><p class="sub">${[f.y, D && D.runtime && D.runtime + ` ${tr('мин')}`, D && D.vote_average && '★ ' + dec(D.vote_average.toFixed(1))].filter(Boolean).join(' · ')}</p><p class="sub">${(f.g || []).map(g => G[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>
-    <button class="go wide" style="margin-top:16px" data-find="${esc(watchQ(f))}">▶ ${tr('Смотреть')}</button><p class="sub" style="font-size:14px;margin-top:6px">${tr('Откроется поиск этого фильма в браузере.')}</p>
-    <div class="acts"><button class="sec" data-st="seen">${S ? `✓ ${tr('В дневнике')}` : `👁 ${tr('Смотрел')}`}</button>${S ? '' : `<button class="sec" data-st="want">${f.status === 'want' ? `✕ ${tr('Убрать из списка')}` : `🔖 ${tr('Хочу посмотреть')}`}</button>`}${S ? `<button class="sec" data-fav aria-pressed="${!!f.fav}">${f.fav ? `❤️ ${tr('Любимый')}` : `🤍 ${tr('В любимые')}`}</button>` : ''}</div>
+    paint(`${topBar('', tr('Закрыть'))}<div class="fh">${img(f.p, f.t)}<div><h2 style="font-size:25px">${esc(f.t)}</h2><p class="sub">${f.o !== f.t ? esc(f.o) : ''}</p><p class="sub">${[f.y, D && (isTv(f) ? about(T.info(D)) : D.runtime && D.runtime + ` ${tr('мин')}`), D && D.vote_average && '★\u00a0' + dec(D.vote_average.toFixed(1))].filter(Boolean).join(' · ')}</p><p class="sub">${(f.g || []).map(g => G[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>
+    <button class="go wide" style="margin-top:16px" data-find="${esc(watchQ(f))}">▶ ${tr('Смотреть')}</button><p class="sub" style="font-size:14px;margin-top:6px">${tr('Откроется поиск в браузере.')}</p>
+    ${isTv(f) && S ? `<label>${tr('Как идёт')}</label><div class="chips three">${[['now', `▶ ${tr('Смотрю')}`], ['', `✓ ${tr('Досмотрел')}`], ['drop', `✕ ${tr('Бросил')}`]].map(([k, t]) => `<button class="chip" data-prog="${k}" aria-pressed="${(f.st || '') === k}">${t}</button>`).join('')}</div>
+    ${f.st ? `<label>${tr('На каком ты сезоне')}<select id="fseason">${Array.from({ length: Math.max(D && D.number_of_seasons || f.s || 1, f.sn || 1) }, (_, i) => `<option value="${i + 1}" ${(f.sn || 1) === i + 1 ? 'selected' : ''}>${tr('Сезон')} ${i + 1}</option>`).join('')}</select></label>` : ''}` : ''}
+    <div class="acts">${isTv(f) && !S ? `<button class="sec" data-prog="now">▶ ${tr('Смотрю сейчас')}</button>` : ''}<button class="sec" data-st="seen">${S ? `✓ ${tr('В дневнике')}` : `👁 ${isTv(f) ? tr('Досмотрел') : tr('Смотрел')}`}</button>${S ? '' : `<button class="sec" data-st="want">${f.status === 'want' ? `✕ ${tr('Убрать из списка')}` : `🔖 ${tr('Хочу посмотреть')}`}</button>`}${S ? `<button class="sec" data-fav aria-pressed="${!!f.fav}">${f.fav ? `❤️ ${tr('Любимый')}` : `🤍 ${tr('В любимые')}`}</button>` : ''}</div>
     ${S ? `<label>${tr('Оценка')}</label><div class="stars">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-star="${n}" aria-pressed="${f.rating === n}">${n}</button>`).join('')}</div>
     <label>${tr('Когда смотрел')}<input type="date" id="fdate" max="${today()}" value="${esc(f.date || '')}"></label>
     <label>${tr('С кем')}<input id="fwith" maxlength="100" value="${esc(f.with || '')}"></label>
-    <label>${tr('Отзыв о фильме')}<textarea id="freview" maxlength="2000" placeholder="${tr('Например: финал слабый, музыка супер')}">${esc(f.review || '')}</textarea></label>
+    <label>${isTv(f) ? tr('Отзыв о сериале') : tr('Отзыв о фильме')}<textarea id="freview" maxlength="2000" placeholder="${tr('Например: финал слабый, музыка супер')}">${esc(f.review || '')}</textarea></label>
     <label>${tr('Комментарий для себя')}<textarea id="fnote" maxlength="1000" placeholder="${tr('Например: смотрели с братом на даче')}">${esc(f.note || '')}</textarea></label>
     <button class="tog" data-re aria-pressed="${!!f.re}" style="margin-top:10px">${tr('Смотрел не один раз')}</button><p class="sub" style="margin-top:12px;font-size:14px">${tr('Сохраняется само. Отзыв и комментарий видишь только ты.')}</p><button class="sec bad" data-st="">${tr('Убрать из дневника')}</button>` : ''}
-    ${D ? `${D.overview ? uz === null ? `<p class="sub" style="margin-top:18px">${tr('Перевожу описание…')}</p>` : `<p style="margin-top:18px">${esc(uz && uz.text || D.overview)}</p>${uz && uz.auto ? `<p class="sub" style="font-size:14px">${tr('Автоматический перевод')}</p>` : ''}` : ''}<p class="sub" style="margin-top:12px">${[(D.credits.crew.find(c => c.job === 'Director') || {}).name && `${tr('Режиссёр:')} ` + esc(D.credits.crew.find(c => c.job === 'Director').name), D.credits.cast.length && `${tr('В ролях:')} ` + D.credits.cast.slice(0, 5).map(c => esc(c.name)).join(', ')].filter(Boolean).join('<br>')}</p>${dubBox(f, D)}` : `<p class="sub" style="margin-top:18px">${bad ? tr('Описание не загрузилось') : tr('Загружаю описание…')}</p>`}`);
+    ${D ? `${D.overview ? uz === null ? `<p class="sub" style="margin-top:18px">${tr('Перевожу описание…')}</p>` : `<p style="margin-top:18px">${esc(uz && uz.text || D.overview)}</p>${uz && uz.auto ? `<p class="sub" style="font-size:14px">${tr('Автоматический перевод')}</p>` : ''}` : ''}<p class="sub" style="margin-top:12px">${[(D.credits.crew.find(c => c.job === 'Director') || {}).name && `${tr('Режиссёр:')} ` + esc(D.credits.crew.find(c => c.job === 'Director').name), isTv(f) && (D.created_by || []).length && `${tr('Создатели:')} ` + D.created_by.slice(0, 3).map(c => esc(c.name)).join(', '), D.credits.cast.length && `${tr('В ролях:')} ` + D.credits.cast.slice(0, 5).map(c => esc(c.name)).join(', ')].filter(Boolean).join('<br>')}</p>${dubBox(f, D)}` : `<p class="sub" style="margin-top:18px">${bad ? tr('Описание не загрузилось') : tr('Загружаю описание…')}</p>`}`);
   }, keep() { const f = films.get(base.id); if (!f || f.status !== 'seen') return; const v = { date: $('fdate').value, with: $('fwith').value.trim(), review: $('freview').value.trim(), note: $('fnote').value.trim() }; if (Object.keys(v).some(k => (f[k] || '') !== v[k])) setFilm(f, v); },
+  change(e) { if (e.id === 'fseason') { L.keep(); setFilm(films.get(base.id), { sn: +e.value }); } },
   redraw() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
   close() { if ($('fdate')) L.keep(); },
   click(b) { const d = b.dataset, f = cur();
     if (d.find) return web(d.find);
     if ($('fdate')) L.keep(); const g = cur();
-    if (d.st === 'seen') { if (f.status !== 'seen') { setFilm(g, { status: 'seen', date: today(), added: Date.now(), hide: null }); buzz(); } }
+    if (d.prog != null) { setFilm(g, { status: 'seen', st: d.prog, sn: d.prog ? g.sn || 1 : null, s: D && D.number_of_seasons || g.s, hide: null, ...(f.status === 'seen' ? {} : { added: Date.now() }), ...(!d.prog && f.st === 'now' && !g.date ? { date: today() } : {}) }); buzz(); }
+    else if (d.st === 'seen') { if (f.status !== 'seen') { setFilm(g, { status: 'seen', date: today(), added: Date.now(), hide: null }); buzz(); } }
     else if (d.st === 'want') setFilm(g, f.status === 'want' ? { status: null } : { status: 'want', added: Date.now(), hide: null });
-    else if (d.st === '') { unlearn(f.id); if (me.rated) delete me.rated[f.id]; put(g, { status: null }); saveMe(); toast(tr('Убрал из дневника')); }
+    else if (d.st === '') { unlearn(f.id); if (me.rated) delete me.rated[f.id]; put(g, { status: null, st: null, sn: null }); saveMe(); toast(tr('Убрал из дневника')); }
     else if (d.star) { setFilm(g, { rating: g.rating === +d.star ? null : +d.star }); buzz(); }
     else if ('fav' in d) setFilm(g, { fav: !g.fav });
     else if ('re' in d) setFilm(g, { re: !g.re }); else return;
@@ -398,15 +423,15 @@ over.addEventListener('change', () => { const l = layers[layers.length - 1]; if 
 /* ───────── Свайп дневника ───────── */
 function openSwipe() {
   const F = { dec: '', genre: '', country: '', person: null }, added = [], hist = [], inDeck = new Set();
-  let deck = [], page = 0, end = false, loading = null, gen = 0, right = 0, mode = ls.get('swipeHelp') ? 'deck' : 'help', people = null, msg = '';
+  let deck = [], page = 0, end = false, loading = null, gen = 0, right = 0, tv = false, mode = 'kind', people = null, msg = '';
   const DEC = [2020, 2010, 2000, 1990, 1980];
-  const take = (ms, at) => { const n = ms.filter(m => m.poster_path && !m.adult && (m.release_date || '9') <= today() && !films.has(m.id) && !inDeck.has(m.id)); n.forEach(m => inDeck.add(m.id)); const c = n.map(card); if (at == null) deck.push(...c); else deck.splice(at, 0, ...c); };
+  const take = (raw, at) => { const ms = tv ? raw.map(T.norm) : raw, n = ms.filter(m => m.poster_path && !m.adult && !m.ban && (m.release_date || '9') <= today() && !films.has(m.id) && !inDeck.has(m.id)); n.forEach(m => inDeck.add(m.id)); const c = n.map(card); if (at == null) deck.push(...c); else deck.splice(at, 0, ...c); };
   async function more() {
     if (loading || end) return loading;
     const my = gen, p = ++page, q = { sort_by: 'vote_count.desc', include_adult: false, page: p };
     if (F.genre) q.with_genres = F.genre; if (F.country) q.with_origin_country = F.country; if (F.person) q.with_people = F.person.id;
-    const ds = F.dec ? [+F.dec] : F.person || F.country ? [0] : DEC;
-    loading = some(ds.map(d => tm('discover/movie', d ? { ...q, 'primary_release_date.gte': d + '-01-01', 'primary_release_date.lte': d + 9 + '-12-31' } : q))).then(R => {
+    if (tv) q.without_genres = T.BAN.join(','); const D8 = tv ? 'first_air_date' : 'primary_release_date', ds = F.dec ? [+F.dec] : F.person || F.country ? [0] : DEC;
+    loading = some(ds.map(d => tm(tv ? 'discover/tv' : 'discover/movie', d ? { ...q, [D8 + '.gte']: d + '-01-01', [D8 + '.lte']: d + 9 + '-12-31' } : q))).then(R => {
       if (my !== gen) return; const L = R.map(r => r.results || []), z = []; for (let i = 0; i < 20; i++) for (const l of L) if (l[i]) z.push(l[i]); take(z); if (!z.length || p > 60) end = true;
     }).catch(() => { if (my === gen) { page--; msg = tr('Нет связи'); } });
     await loading; loading = null;
@@ -417,24 +442,26 @@ function openSwipe() {
   function cast(f) { if (f) detail(f.id).then(m => { const el = over.querySelector(`[data-cast="${f.id}"]`); if (el) el.textContent = m.credits.cast.slice(0, 3).map(c => c.name).join(', '); }).catch(() => {}); }
   function act(k) {
     const f = deck[0]; if (!f || mode !== 'deck') return; deck.shift(); hist.push([f, films.get(f.id)]); buzz();
-    if (k === 'seen') { put(f, { status: 'seen' }); added.push(f.id); if (++right % 3 === 1) { const my = gen; tm(`movie/${f.id}/recommendations`).then(r => { if (my === gen) { take((r.results || []).filter(m => m.vote_count > 300).slice(0, 4), Math.min(3, deck.length)); } }).catch(() => {}); } }
+    if (k === 'seen') { put(f, { status: 'seen' }); added.push(f.id); if (++right % 3 === 1) { const my = gen; tm(`${tv ? 'tv' : 'movie'}/${Math.abs(f.id)}/recommendations`).then(r => { if (my === gen) { take((r.results || []).filter(m => m.vote_count > (tv ? 100 : 300)).slice(0, 4), Math.min(3, deck.length)); } }).catch(() => {}); } }
     else put(f, { status: k });
     L.draw(); if (deck.length < 8) fill();
   }
   const L = { draw() {
-    if (mode === 'help') return paint(`<div class="top"><h2>${tr('Как отмечать фильмы')}</h2></div><p class="sub">${tr('Тяни карточку пальцем в нужную сторону. Или нажимай кнопки внизу, как удобнее.')}</p>
+    if (mode === 'kind') return paint(`${topBar(tr('Что отмечаем?'))}<p class="sub">${tr('Фильмы и сериалы идут отдельно и не смешиваются.')}</p><div class="opts">${[['film', tr('Фильмы')], ['tv', tr('Сериалы')]].map(([k, t]) => { const c = face2('kind', k); return `<button class="${c.cls}" ${c.st} data-deck="${k}">${c.e}<span>${t}</span></button>`; }).join('')}</div>`);
+    if (mode === 'help') return paint(`<div class="top"><h2>${tv ? tr('Как отмечать сериалы') : tr('Как отмечать фильмы')}</h2></div><p class="sub">${tr('Тяни карточку пальцем в нужную сторону. Или нажимай кнопки внизу, как удобнее.')}</p>
       <div class="cross"><div class="d want"><b>↑</b>${tr('Хочу посмотреть')}<small>${tr('попадёт в список на потом')}</small></div><div class="d no"><b>←</b>${tr('Не смотрел')}<small>${tr('просто пропустим')}</small></div><div class="mini" aria-hidden="true">🎬</div><div class="d seen"><b>→</b>${tr('Смотрел')}<small>${tr('попадёт в дневник')}</small></div></div>
-      <p class="sub" style="margin-bottom:16px">${tr('Ошибся? Нажми «Отменить». Оценки и отзывы можно добавить потом.')}</p><button class="go wide" data-do2="gotit">${tr('Понятно, начать')}</button>`);
-    if (mode === 'sum') { const A = added.map(i => films.get(i)).filter(Boolean); return paint(`${topBar(A.length ? '+' + pl(A.length, 'фильм', 'фильма', 'фильмов') + ` ${tr('в дневник')}` : tr('Пока ничего не добавлено'), tr('Готово'))}<p class="sub">${A.length ? tr('Можно сразу поставить оценки: по ним я лучше пойму твой вкус. Нажми на название, чтобы добавить отзыв, дату или комментарий.') : ''}</p>${A.map(f => `${row(f)}<div class="stars" style="margin-bottom:12px">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-rate="${f.id}" data-n="${n}" aria-pressed="${f.rating === n}" aria-label="${esc(f.t)}: ${n}">${n}</button>`).join('')}</div>`).join('')}`); }
-    if (mode === 'filter') return paint(`${topBar(tr('Что показывать'), tr('Готово'))}<label>${tr('Годы')}<select id="s-dec"><option value="">${tr('Любые')}</option>${[...DEC, 1970, 1960, 1950].map(d => `<option value="${d}" ${F.dec === String(d) ? 'selected' : ''}>${decade(d)}</option>`).join('')}</select></label><label>${tr('Жанр')}<select id="s-genre"><option value="">${tr('Любой')}</option>${Object.entries(G).map(([k, t]) => `<option value="${k}" ${F.genre === k ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>${tr('Страна')}<select id="s-country"><option value="">${tr('Любая')}</option>${[['US', tr('США')], ['GB', tr('Великобритания')], ['RU', tr('Россия')], ['SU', tr('СССР')], ['UZ', tr('Узбекистан')], ['KZ', tr('Казахстан')], ['TR', tr('Турция')], ['KR', tr('Южная Корея')], ['JP', tr('Япония')], ['IN', tr('Индия')], ['FR', tr('Франция')], ['IT', tr('Италия')], ['ES', tr('Испания')], ['DE', tr('Германия')]].map(([k, t]) => `<option value="${k}" ${F.country === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>${tr('Актёр или режиссёр')}<input id="s-person" value="${esc(F.person ? F.person.name : '')}" placeholder="${tr('Например, Кристофер Нолан')}"></label><div id="ppl">${ppl()}</div>`);
-    const f = deck[0], n = deck[1], tag = [F.dec && decade(F.dec), F.genre && G[F.genre], F.country && tr('страна выбрана'), F.person && F.person.name].filter(Boolean).join(', ');
-    paint(`<div class="top" style="margin:0"><h3>${tr('Смотрел?')}</h3><button class="sec" data-do2="filter">⚙ ${esc(tag) || tr('Все фильмы')}</button><button class="go" data-do2="sum">${tr('Готово')}${added.length ? ' · ' + added.length : ''}</button></div><div class="stage">${n ? `<article class="sw" style="transform:scale(.95)">${face(n)}</article>` : ''}${f ? `<article class="sw" id="card">${face(f)}</article>` : `<p class="load">${msg ? msg + `. <button class="txt" data-do2="again">${tr('Повторить')}</button>` : end ? tr('Здесь всё. Попробуй другие годы или жанр') : tr('Загружаю фильмы…')}</p>`}</div><div class="keys"><button class="no" data-k="no" ${f ? '' : 'disabled'}>← ${tr('Не смотрел')}</button><button class="want" data-k="want" ${f ? '' : 'disabled'}>↑ ${tr('Хочу')}</button><button class="seen" data-k="seen" ${f ? '' : 'disabled'}>${tr('Смотрел →')}</button></div><div class="foot" style="margin-top:8px"><button class="txt" data-do2="undo" ${hist.length ? '' : 'disabled'}>↶ ${tr('Отменить')}</button><button class="txt" data-do2="help">? ${tr('Подсказка')}</button></div>`, 'deck');
+      ${tv ? `<p class="sub" style="margin-bottom:12px">${tr('Вправо значит «досмотрел». Поменять на «Смотрю» или «Бросил» можно в карточке сериала.')}</p>` : ''}<p class="sub" style="margin-bottom:16px">${tr('Ошибся? Нажми «Отменить». Оценки и отзывы можно добавить потом.')}</p><button class="go wide" data-do2="gotit">${tr('Понятно, начать')}</button>`);
+    if (mode === 'sum') { const A = added.map(i => films.get(i)).filter(Boolean); return paint(`${topBar(A.length ? '+' + (tv ? pl(A.length, 'сериал', 'сериала', 'сериалов') : pl(A.length, 'фильм', 'фильма', 'фильмов')) + ` ${tr('в дневник')}` : tr('Пока ничего не добавлено'), tr('Готово'))}<p class="sub">${A.length ? tr('Можно сразу поставить оценки: по ним я лучше пойму твой вкус. Нажми на название, чтобы добавить отзыв, дату или комментарий.') : ''}</p>${A.map(f => `${row(f)}<div class="stars" style="margin-bottom:12px">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-rate="${f.id}" data-n="${n}" aria-pressed="${f.rating === n}" aria-label="${esc(f.t)}: ${n}">${n}</button>`).join('')}</div>`).join('')}`); }
+    if (mode === 'filter') return paint(`${topBar(tr('Что показывать'), tr('Готово'))}<label>${tr('Годы')}<select id="s-dec"><option value="">${tr('Любые')}</option>${[...DEC, 1970, 1960, 1950].map(d => `<option value="${d}" ${F.dec === String(d) ? 'selected' : ''}>${decade(d)}</option>`).join('')}</select></label><label>${tr('Жанр')}<select id="s-genre"><option value="">${tr('Любой')}</option>${Object.entries(tv ? TG : G).map(([k, t]) => `<option value="${k}" ${F.genre === k ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>${tr('Страна')}<select id="s-country"><option value="">${tr('Любая')}</option>${[['US', tr('США')], ['GB', tr('Великобритания')], ['RU', tr('Россия')], ['SU', tr('СССР')], ['UZ', tr('Узбекистан')], ['KZ', tr('Казахстан')], ['TR', tr('Турция')], ['KR', tr('Южная Корея')], ['JP', tr('Япония')], ['IN', tr('Индия')], ['FR', tr('Франция')], ['IT', tr('Италия')], ['ES', tr('Испания')], ['DE', tr('Германия')]].map(([k, t]) => `<option value="${k}" ${F.country === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${tv ? '' : `<label>${tr('Актёр или режиссёр')}<input id="s-person" value="${esc(F.person ? F.person.name : '')}" placeholder="${tr('Например, Кристофер Нолан')}"></label><div id="ppl">${ppl()}</div>`}`);
+    const f = deck[0], n = deck[1], tag = [F.dec && decade(F.dec), F.genre && (tv ? TG : G)[F.genre], F.country && tr('страна выбрана'), F.person && F.person.name].filter(Boolean).join(', ');
+    paint(`<div class="top" style="margin:0"><h3>${tr('Смотрел?')}</h3><button class="sec" data-do2="filter">⚙ ${esc(tag) || (tv ? tr('Все сериалы') : tr('Все фильмы'))}</button><button class="go" data-do2="sum">${tr('Готово')}${added.length ? ' · ' + added.length : ''}</button></div><div class="stage">${n ? `<article class="sw" style="transform:scale(.95)">${face(n)}</article>` : ''}${f ? `<article class="sw" id="card">${face(f)}</article>` : `<p class="load">${msg ? msg + `. <button class="txt" data-do2="again">${tr('Повторить')}</button>` : end ? tr('Здесь всё. Попробуй другие годы или жанр') : tr('Загружаю…')}</p>`}</div><div class="keys"><button class="no" data-k="no" ${f ? '' : 'disabled'}>← ${tr('Не смотрел')}</button><button class="want" data-k="want" ${f ? '' : 'disabled'}>↑ ${tr('Хочу')}</button><button class="seen" data-k="seen" ${f ? '' : 'disabled'}>${tr('Смотрел →')}</button></div><div class="foot" style="margin-top:8px"><button class="txt" data-do2="undo" ${hist.length ? '' : 'disabled'}>↶ ${tr('Отменить')}</button><button class="txt" data-do2="help">? ${tr('Подсказка')}</button></div>`, 'deck');
     cast(f); cast(n); if (deck[2]) detail(deck[2].id).catch(() => {}); drag();
   },
   click(b) { const d = b.dataset;
+    if (d.deck) { tv = d.deck === 'tv'; mode = ls.get(tv ? 'swipeHelpTv' : 'swipeHelp') ? 'deck' : 'help'; L.draw(); return fill(); }
     if (d.k) return fly(d.k); if (d.rate) { const f = films.get(+d.rate); setFilm(f, { rating: f.rating === +d.n ? null : +d.n }); const y = over.scrollTop; L.draw(); over.scrollTop = y; return; }
     if (d.person) { F.person = people.find(p => p.id === +d.person); people = null; reset(); L.draw(); return; }
-    if (d.do2 === 'help') { mode = 'help'; return L.draw(); } if (d.do2 === 'gotit') { ls.set('swipeHelp', 1); mode = 'deck'; L.draw(); return fill(); }
+    if (d.do2 === 'help') { mode = 'help'; return L.draw(); } if (d.do2 === 'gotit') { ls.set(tv ? 'swipeHelpTv' : 'swipeHelp', 1); mode = 'deck'; L.draw(); return fill(); }
     if (d.do2 === 'filter') { mode = 'filter'; L.draw(); } if (d.do2 === 'sum') { mode = 'sum'; L.draw(); } if (d.do2 === 'again') { msg = ''; L.draw(); fill(); }
     if (d.do2 === 'undo' && hist.length) { const [f, old] = hist.pop(); const i = added.indexOf(f.id); if (i >= 0) added.splice(i, 1); putBack(f.id, old); deck.unshift(f); L.draw(); } },
   back() { if (mode === 'filter') { mode = 'deck'; L.draw(); fill(); return true; } if (mode === 'deck' && added.length) { mode = 'sum'; L.draw(); return true; } },
@@ -450,26 +477,28 @@ function openSwipe() {
     c.onpointerdown = v => { if (flying) return; on = true; x0 = v.clientX; y0 = v.clientY; c.setPointerCapture(v.pointerId); c.style.transition = 'none'; };
     c.onpointermove = v => { if (!on) return; x = v.clientX - x0; y = Math.min(0, v.clientY - y0); c.style.transform = `translate(${x}px,${y}px) rotate(${x / 22}deg)`; const k = dir(); e.textContent = TXT[k] || ''; e.className = k; e.style.opacity = k ? 1 : 0; };
     c.onpointerup = c.onpointercancel = v => { if (!on) return; on = false; const k = v.type === 'pointerup' && dir(); if (k) fly(k); else { c.style.transition = 'transform .2s'; c.style.transform = ''; e.style.opacity = 0; } x = y = 0; }; }
-  open(L); fill();
+  if (kd) { tv = kd === 'tv'; mode = ls.get(tv ? 'swipeHelpTv' : 'swipeHelp') ? 'deck' : 'help'; }
+  open(L); if (mode !== 'kind') fill();
 }
 
 /* ───────── Экспорт ───────── */
 function openExport() {
   const S = list('seen'), years = [...new Set(S.map(f => (f.date || '').slice(0, 4)).filter(Boolean))].sort().reverse(), gs = [...new Set(S.flatMap(f => f.g || []))].filter(g => G[g]);
-  const o = { what: 'all', rating: true, review: false, note: false, top: false }; let work = '';
-  const pickL = () => o.what === 'all' ? S : o.what === 'fav' ? S.filter(f => f.fav) : o.what[0] === 'y' ? S.filter(f => (f.date || '').startsWith(o.what.slice(1))) : S.filter(f => (f.g || []).includes(+o.what.slice(1)));
-  const opt = () => ({ ...o, link: link(), head: tr('Мой кинодневник') + (o.what[0] === 'y' ? ', ' + o.what.slice(1) : o.what === 'fav' ? `: ${tr('любимые')}` : o.what[0] === 'g' ? ': ' + G[o.what.slice(1)] : '') });
+  let k = kd; const o = { what: 'all', rating: true, review: false, note: false, top: false }; let work = '';
+  const pickL = () => byWhat().filter(f => ofKind(f, k)), byWhat = () => o.what === 'all' ? S : o.what === 'fav' ? S.filter(f => f.fav) : o.what[0] === 'y' ? S.filter(f => (f.date || '').startsWith(o.what.slice(1))) : S.filter(f => (f.g || []).includes(+o.what.slice(1)));
+  const opt = () => ({ ...o, link: link(), head: (k === 'tv' ? tr('Мои сериалы') : tr('Мой кинодневник')) + (o.what[0] === 'y' ? ', ' + o.what.slice(1) : o.what === 'fav' ? `: ${tr('любимые')}` : o.what[0] === 'g' ? ': ' + G[o.what.slice(1)] : '') });
   const L = { draw() {
     const A = pickL(), parts = A.length ? X.text(A, opt()) : [], many = parts.length > 1;
-    paint(`${topBar(tr('Поделиться дневником'))}<label>${tr('Что взять')}<select id="e-what"><option value="all">${tr('Весь дневник')}</option>${S.some(f => f.fav) ? `<option value="fav">${tr('Только любимые')}</option>` : ''}${years.map(y => `<option value="y${y}">${y} ${tr('год')}</option>`).join('')}${gs.map(g => `<option value="g${g}">${G[g][0].toUpperCase() + G[g].slice(1)}</option>`).join('')}</select></label>
+    paint(`${topBar(tr('Поделиться дневником'))}${S.some(isTv) ? kinds(k) : ''}<label>${tr('Что взять')}<select id="e-what"><option value="all">${tr('Весь дневник')}</option>${S.some(f => f.fav) ? `<option value="fav">${tr('Только любимые')}</option>` : ''}${years.map(y => `<option value="y${y}">${y} ${tr('год')}</option>`).join('')}${gs.map(g => `<option value="g${g}">${G[g][0].toUpperCase() + G[g].slice(1)}</option>`).join('')}</select></label>
     <div style="margin-top:10px">${[['rating', tr('Оценки')], ['review', tr('Отзывы')], ['note', tr('Комментарии')], ...(A.length > 20 ? [['top', tr('Только 20 лучших (для текста)')]] : [])].map(([k, t]) => `<button class="tog" data-opt="${k}" aria-pressed="${o[k]}">${t}</button>`).join('')}</div>
     ${A.length ? `<label>${tr('Друг увидит это')}${many ? `, ${pl(parts.length, 'сообщение', 'сообщения', 'сообщений')}` : ''}</label><div class="pre">${parts.slice(0, 12).join('\n\n')}</div>
     ${parts.length > 12 ? `<p class="sub">${tr('Для текста слишком много. Выбери год, 20 лучших или PDF.')}</p>` : ''}<button class="go wide" data-send="text" ${work || parts.length > 12 ? 'disabled' : ''}>${work === 'text' ? tr('Отправляю…') : `💬 ${tr('Прислать текстом')}`}</button>
-    <div class="acts"><button class="sec" data-send="pdf" ${work ? 'disabled' : ''}>${work.startsWith('pdf') ? tr('Собираю PDF') + work.slice(3) : `📕 PDF ${tr('с постерами')}`}</button><button class="sec" data-send="csv" ${work ? 'disabled' : ''}>📊 ${tr('Таблица CSV')}</button></div><p class="sub" style="margin-top:14px;font-size:14px">${tr('Бот пришлёт это тебе в чат, оттуда можно переслать кому угодно.')}</p>` : `<p class="sub" style="margin-top:20px">${tr('Здесь пока нет фильмов.')}</p>`}`);
+    <div class="acts"><button class="sec" data-send="pdf" ${work ? 'disabled' : ''}>${work.startsWith('pdf') ? tr('Собираю PDF') + work.slice(3) : `📕 PDF ${tr('с постерами')}`}</button><button class="sec" data-send="csv" ${work ? 'disabled' : ''}>📊 ${tr('Таблица CSV')}</button></div><p class="sub" style="margin-top:14px;font-size:14px">${tr('Бот пришлёт это тебе в чат, оттуда можно переслать кому угодно.')}</p>` : `<p class="sub" style="margin-top:20px">${tr('Здесь пока пусто.')}</p>`}`);
     $('e-what').value = o.what; },
   change(e) { if (e.id === 'e-what') { o.what = e.value; L.keepY(); } },
   keepY() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
   async click(b) { const d = b.dataset;
+    if (d.kd != null) { k = d.kd; return L.keepY(); }
     if (d.opt) { o[d.opt] = !o[d.opt]; return L.keepY(); }
     if (!d.send || work) return;
     work = d.send; L.keepY();
@@ -494,7 +523,7 @@ main.addEventListener('click', async e => {
   if (d.y != null) { snap(); W.answerTrait(me, W.nextItem(me).id, +d.y, performance.now() - t0); saveMe(); return next(); }
   if (d.v != null) { ev('eve_start'); snap(); quiz.mood.v = +d.v; quiz.mood.a = +d.a; return next(); }
   if (d.fine != null) { snap(); quiz.mood.fine = { ...quiz.mood.fine, [quiz.steps[quiz.i].q.f]: +d.fine }; return next(); }
-  if (d.o != null) { snap(); const s = quiz.steps[quiz.i].k; quiz.mood[s] = s === 'fresh' ? +d.o : d.o; return next(); }
+  if (d.o != null) { snap(); const s = quiz.steps[quiz.i].k; quiz.mood[s] = s === 'fresh' ? +d.o : d.o; if (s === 'kind') { quiz.steps.length = quiz.i + 1; quiz.steps.push(...eve(d.o, false)); } return next(); }
   if (d.veto) { const v = quiz.mood.veto, on = v.includes(d.veto); quiz.mood.veto = on ? v.filter(x => x !== d.veto) : [...v, d.veto]; b.setAttribute('aria-pressed', !on); return; }
   if (d.love) { const id = +d.love; if (loveSet.has(id)) loveSet.delete(id); else loveSet.set(id, 1); b.setAttribute('aria-pressed', loveSet.has(id)); return; }
   if (d.lang) { b.disabled = true; return setLang(d.lang); }
@@ -505,22 +534,24 @@ main.addEventListener('click', async e => {
     } catch { toast(tr('Нет связи, попробуй ещё раз')); }
     b.disabled = false; return;
   }
+  if (d.kd != null) { kd = d.kd; found = null; const y = window.scrollY; draw(); window.scrollTo(0, y); if (sq) $('find').dispatchEvent(new Event('input', { bubbles: true })); return; }
   if (d.seg) { seg = d.seg; return draw(); }
   if (d.open) { const id = +d.open; return openFilm(films.get(id) || (found || []).find(f => f.id === id)); }
   if (d.self != null) { W.tellType(me, d.self); saveMe(); const y = window.scrollY; draw(); window.scrollTo(0, y); return; }
   if (d.film) return openFilm(result.picks[+d.film].card);
   if (d.watch) return web(watchQ(result.picks[+d.watch].card));
   if (d.choose) { b.disabled = true; return choose(result.picks[+d.choose]).finally(() => { b.disabled = false; }); }
-  if (d.want) { ev('want', +d.want); put(result.picks[+d.want].card, { status: 'want', hide: null }); buzz(); return draw(); }
+  if (d.want) { ev('want', +d.want); put(result.picks[+d.want].card, { status: 'want', hide: null, st: null, sn: null }); buzz(); return draw(); }
   if (d.seen) { const c = result.picks[+d.seen].card; if ((films.get(c.id) || {}).status !== 'seen') put(c, { status: 'seen' }); return openFilm(c); }
   if (d.not) { ev('not', +d.not); const p = result.picks[+d.not]; W.rate(me, { id: p.card.id, x: p.x }, 'no', { phi: p.phi }, result.mood); saveMe(); const f = films.get(p.card.id); put(p.card, { status: f && f.status === 'seen' ? 'seen' : 'no', hide: true }); toast(tr('Учёл, похожие опустятся ниже')); return draw(); }
   if (k === 'start') return startQuiz('eve');
   if (k === 'wantlist') return openWant();
-  if (k === 'fromwant') { if (!known()) toast(tr('Сначала короткое знакомство')); return startQuiz('eve', 'want'); }
+  if (k === 'fromwant') { if (!known()) toast(tr('Сначала короткое знакомство')); return startQuiz('eve', 'want', kd); }
   if (k === 'more') return startQuiz('more');
   if (k === 'undo') return undoQuiz();
   if (k === 'quit') { quiz = null; return draw(); }
   if (k === 'again') { quiz.mood.again = !quiz.mood.again; b.setAttribute('aria-pressed', quiz.mood.again); return; }
+  if (k === 'done') { quiz.mood.done = !quiz.mood.done; b.setAttribute('aria-pressed', quiz.mood.done); return; }
   if (k === 'veto') { ev('eve_base'); snap(); return next(); }
   if (k === 'enough') { quiz.enough = true; quiz.i = quiz.steps.length - 1; return next(); }
   if (k === 'retry') { quiz.i = quiz.steps.length - 1; return next(); }
