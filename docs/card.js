@@ -8,7 +8,7 @@ const get = (src, cors) => new Promise(ok => { if (!src) return ok(null); const 
 /* Обложка: сначала через свой сервер, запасной путь напрямую. Метка в адресе не даёт взять из памяти телефона копию без разрешения */
 const load = async (p, size) => p ? await get(`${API}/img/${size}${p}`, true) || get(`https://image.tmdb.org/t/p/${size}${p}?cors`, true) : null;
 /* Лучшее для картинки: оценка, любимые, потом свежее */
-const best = L => [...L].filter(f => f.p && f.st !== 'drop').sort((a, b) => (b.rating || (b.fav ? 8.5 : 0)) - (a.rating || (a.fav ? 8.5 : 0)) || !!b.fav - !!a.fav || (b.added || 0) - (a.added || 0));
+const best = L => [...L].filter(f => f.p && f.st !== 'drop').sort((a, b) => Math.max(b.rating || 0, b.fav ? 8.5 : 0) - Math.max(a.rating || 0, a.fav ? 8.5 : 0) || (b.rating || 0) - (a.rating || 0) || !!b.fav - !!a.fav || (b.added || 0) - (a.added || 0));
 /* Факты по дневнику: берём шесть первых, для которых хватает данных */
 function facts(L, s, G) {
   const g = s.genres.filter(([k]) => G[k])[0], films = L.filter(f => f.id > 0), old = L.filter(f => f.y).sort((a, b) => a.y - b.y)[0], long = films.filter(f => f.m).sort((a, b) => b.m - a.m)[0], mx = Math.max(...s.months), dated = L.filter(f => f.date).length, ten = L.filter(f => f.rating === 10).length, dc = [...s.dec].sort((a, b) => b[1] - a[1])[0];
