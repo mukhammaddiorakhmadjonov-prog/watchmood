@@ -2,6 +2,17 @@
 export const EVENTS = ['eve_start', 'eve_base', 'eve_done', 'not', 'want'];
 const DAY = 86400, day = t => new Date((t + 5 * 3600) * 1000).toISOString().slice(0, 10);   // сутки по Ташкенту
 export const bump = (db, k, t) => db.prepare('INSERT INTO counts(day,k,n) VALUES(?,?,1) ON CONFLICT(day,k) DO UPDATE SET n=n+1').bind(day(t), k).run();
+/* Список донатов для владельца: кто, когда, сколько. Имя берём из таблицы людей; если человек удалил свои данные, его имени уже нет */
+const when = t => new Date((t + 5 * 3600) * 1000).toISOString().replace(/^\d\d(\d\d)-(\d\d)-(\d\d)T(\d\d:\d\d).*/, '$3.$2.$1 $4');
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+export const person = (id, name) => `<a href="tg://user?id=${id}">${esc(name || 'Без имени')}</a>`;
+export async function gifts(db, t, balance) {
+  const s = await db.prepare(`SELECT COUNT(*) n, COUNT(DISTINCT user) u, COALESCE(SUM(amount),0) s, COALESCE(SUM(CASE WHEN at>=? THEN amount END),0) m FROM donations WHERE state='paid'`).bind(t - 30 * DAY).first();
+  const { results: L } = await db.prepare(`SELECT d.user,d.amount,d.at,d.state,u.id known,u.name FROM donations d LEFT JOIN users u ON u.id=d.user ORDER BY d.at DESC,d.id DESC LIMIT 30`).all();
+  if (!L.length) return '⭐ <b>Донаты</b>\n\nПока ни одного. Как только кто-то отправит звёзды, я сразу напишу тебе.';
+  return ['⭐ <b>Донаты</b>', '', `Всего: ${s.s} ⭐, донатов: ${s.n}, людей: ${s.u}`, `За 30 дней: ${s.m} ⭐`, ...(balance == null ? [] : [`Сейчас на балансе бота: ${balance} ⭐`]), '', `<b>${L.length === 30 ? 'Последние 30' : 'Все донаты'}</b>`,
+    ...L.map(d => `${when(d.at)}, ${d.amount} ⭐, ${d.known ? person(d.user, d.name) : 'удалил свои данные'}${d.state === 'paid' ? '' : ' (возвращён)'}`)].join('\n');
+}
 export async function report(db, t) {
   const start = Math.floor((t + 5 * 3600) / DAY) * DAY - 5 * 3600, week = start - 6 * DAY, one = (s, ...a) => db.prepare(s).bind(...a).first();
   const A = `(SELECT COUNT(*) FROM json_each(profile,'$.asked'))`, L = `json_extract(profile,'$.loved') IS NOT NULL`;
@@ -20,5 +31,5 @@ export async function report(db, t) {
     '', '<b>Вместе и киногид</b>', row('Общих вечеров', 'room'), row('Новых друзей', 'friend'), row('Вопросов киногиду', 'guide'),
     '', `<b>Как фильм на следующий день</b> (ответов: ${ans})`, b('В точку', 'hit'), b('Хороший, но не под настроение', 'later'), b('Не моё', 'no'), b('Не посмотрел', 'skip'),
     '', '<b>Сериалы, через 3 дня</b>', `Смотрю дальше: ${c('tv_go').n}, бросили: ${c('tv_drop').n}, ещё не начали: ${c('tv_skip').n}`,
-    '', '<b>Дневник</b>', `Просмотров: ${f.s}, людей с дневником: ${f.u}`, `В списках «Хочу посмотреть»: ${f.w}`, '', `<b>Донаты:</b> ${g.n}, всего ${g.s} ⭐`].join('\n');
+    '', '<b>Дневник</b>', `Просмотров: ${f.s}, людей с дневником: ${f.u}`, `В списках «Хочу посмотреть»: ${f.w}`, '', `<b>Донаты:</b> ${g.n}, всего ${g.s} ⭐. Список: /donations`].join('\n');
 }

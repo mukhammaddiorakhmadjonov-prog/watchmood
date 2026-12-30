@@ -2,7 +2,7 @@
    Секреты: BOT_TOKEN (от @BotFather), TMDB_TOKEN (API Read Access Token).
    Алгоритм считается на телефоне, здесь только вход, хранение, TMDB и бот. */
 import { LANGS, TEXT, langOf } from './texts.js';
-import { bump, EVENTS, report } from './stats.js';
+import { bump, EVENTS, report, gifts, person } from './stats.js';
 import { about, samples } from './translate.js';
 import { GUIDE, guide, guideChat, guideDemo } from './guide.js';
 import { NEWS, checkNews, sendNews, recent } from './news.js';
@@ -84,6 +84,9 @@ async function putSeen(db, user, film, patch, base = {}) {
 /* Донаты звёздами Telegram (валюта XTR). Ничего не открывают. Вернуть можно самому через /paysupport, пока звёзды не вышли из удержания */
 const GIFTS = [25, 50, 100, 250, 500], REFUND_DAYS = 21;
 const giftOk = (p, user) => { const [k, id, n] = String(p.invoice_payload).split(':'); return k === 'donate' && Number(id) === user && p.currency === 'XTR' && Number(n) === p.total_amount && GIFTS.includes(p.total_amount); };
+const ownerId = async db => (await db.prepare(`SELECT v FROM meta WHERE k='owner'`).first() || {}).v;
+/* Сообщение владельцу о деньгах. Если не дошло, донат всё равно записан и виден в /donations */
+const tellOwner = async (env, text) => { try { const id = await ownerId(env.DB); if (id) await tg(env, 'sendMessage', { chat_id: id, text, parse_mode: 'HTML' }); } catch (e) { console.error('owner', e); } };
 async function paySupport(env, u) {
   const T = await userText(env.DB, u), { results } = await env.DB.prepare(`SELECT id,amount,at FROM donations WHERE user=? AND state='paid' AND at>? ORDER BY at DESC LIMIT 5`).bind(u.id, now() - REFUND_DAYS * DAY).all();
   return tg(env, 'sendMessage', { chat_id: u.id, text: results.length ? T.refundPick : T.refundNone, ...(results.length ? { reply_markup: { inline_keyboard: results.map(d => [{ text: `↩ ${d.amount} ⭐, ${new Date(d.at * 1000).toISOString().slice(0, 10)}`, callback_data: `p:back:${d.id}` }]) } } : {}) });
@@ -95,6 +98,7 @@ async function refund(env, q, id) {
   if (!d) return;
   const r = await tg(env, 'refundStarPayment', { user_id: q.from.id, telegram_payment_charge_id: d.charge }).catch(() => ({})), ok = r.ok || /ALREADY_REFUNDED/i.test(r.description || '');
   await db.prepare('UPDATE donations SET state=? WHERE id=?').bind(ok ? 'refunded' : 'paid', id).run();
+  if (ok) await tellOwner(env, `↩ ${person(q.from.id, q.from.first_name)} вернул свой донат: ${d.amount} ⭐`);
   return tg(env, 'editMessageText', { ...at, text: ok ? T.refunded(d.amount) : T.refundFail });
 }
 async function onUpdate(env, up) {
@@ -102,12 +106,17 @@ async function onUpdate(env, up) {
   if (pre) { const ok = giftOk(pre, pre.from.id); return tg(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: pre.id, ok, ...(ok ? {} : { error_message: TEXT[langOf(null, pre.from.language_code)].payBad }) }); }
   if (m && m.successful_payment) {
     const p = m.successful_payment;
-    await db.prepare(`INSERT INTO donations(charge,user,amount,at,state) VALUES(?,?,?,?,'paid') ON CONFLICT(charge) DO NOTHING`).bind(p.telegram_payment_charge_id, m.from.id, p.total_amount, now()).run();
+    const fresh = await db.prepare(`INSERT INTO donations(charge,user,amount,at,state) VALUES(?,?,?,?,'paid') ON CONFLICT(charge) DO NOTHING RETURNING id`).bind(p.telegram_payment_charge_id, m.from.id, p.total_amount, now()).first();
+    if (fresh) await tellOwner(env, `⭐ Новый донат: <b>${p.total_amount} ⭐</b>\nОт: ${person(m.from.id, [m.from.first_name, m.from.last_name].filter(Boolean).join(' '))}${m.from.username ? ` (@${m.from.username})` : ''}\n\nВсе донаты: /donations`);
     return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).thanks(p.total_amount) });
   }
   if (m && m.refunded_payment) return db.prepare(`UPDATE donations SET state='refunded' WHERE charge=?`).bind(m.refunded_payment.telegram_payment_charge_id).run();
-  if (m && m.chat.type === 'private' && /^\/stats\b/.test(m.text || '') && (await db.prepare(`SELECT v FROM meta WHERE k='owner'`).first() || {}).v === m.from.id)
+  if (m && m.chat.type === 'private' && /^\/stats\b/.test(m.text || '') && await ownerId(db) === m.from.id)
     return tg(env, 'sendMessage', { chat_id: m.chat.id, text: await report(db, now()), parse_mode: 'HTML' });
+  if (m && m.chat.type === 'private' && /^\/donations\b/.test(m.text || '') && await ownerId(db) === m.from.id) {
+    const b = await tg(env, 'getMyStarBalance', {}).catch(() => ({}));
+    return tg(env, 'sendMessage', { chat_id: m.chat.id, text: await gifts(db, now(), b.ok && b.result ? b.result.amount : null), parse_mode: 'HTML' });
+  }
   if (m && m.chat.type === 'private' && /^\/paysupport\b/.test(m.text || '')) return paySupport(env, m.from);
   if (m && m.chat.type === 'private' && /^\/terms\b/.test(m.text || '')) return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).terms });
   if (m && m.chat.type === 'private') {
@@ -321,6 +330,8 @@ async function setup(env, origin, uz, demo, cut) {
     await tg(env, 'setMyDescription', { description: TEXT.ru.about });
     for (const l of ['uz', 'en']) await tg(env, 'setMyDescription', { description: TEXT[l].about, language_code: l });
     for (const l of LANGS) await tg(env, 'setMyCommands', { commands: Object.entries(TEXT[l].cmd).map(([command, description]) => ({ command, description })), ...(l === 'ru' ? {} : { language_code: l }) });
+    /* Команды владельца видны в меню только ему */
+    const own = await ownerId(env.DB); if (own) await tg(env, 'setMyCommands', { scope: { type: 'chat', chat_id: own }, commands: Object.entries({ ...TEXT.ru.cmd, donations: 'Донаты: кто, когда и сколько', stats: 'Статистика приложения' }).map(([command, description]) => ({ command, description })) });
   });
   if (uz) await step('Перевод', async () => { L.push(...await samples(env, now())); });
   if (cut) await step('Герои', async () => { await schema(env.DB); L.push(...await heroDemo(env)); });

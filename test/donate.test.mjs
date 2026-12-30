@@ -8,10 +8,16 @@ const inv = sent.at(-1); assert.equal(inv.currency, 'XTR'); assert.equal(inv.pri
 const pre = async (o, from = u) => { await bot({ pre_checkout_query: { id: 'q', from, currency: 'XTR', total_amount: 50, invoice_payload: 'donate:5:50', ...o } }); return sent.at(-1).ok; };
 assert.equal(await pre({}), true); assert.equal(await pre({ total_amount: 1 }), false); assert.equal(await pre({}, { id: 6 }), false);
 const chat = { id: 5, type: 'private' }, paid = { message: { chat, from: u, successful_payment: { currency: 'XTR', total_amount: 50, invoice_payload: 'donate:5:50', telegram_payment_charge_id: 'c1' } } };
-await bot(paid); await bot(paid); assert.match(sent.at(-1).text, /50 ⭐/); assert.equal(db.prepare('SELECT COUNT(*) n FROM donations').get().n, 1);
+db.exec("INSERT OR REPLACE INTO meta(k,v) VALUES('owner',9)"); const toOwner = () => sent.filter(x => x.chat_id === 9), ask = async id => { await bot({ message: { chat: { id, type: 'private' }, from: { id, language_code: 'ru' }, text: '/donations' } }); return sent.at(-1).text; };
+assert.match(await ask(9), /Пока ни одного/);
+paid.message.from = { ...u, first_name: 'Ан<на', username: 'anna' }; const before = toOwner().length;
+await bot(paid); await bot(paid); assert.match(sent.at(-1).text, /50 ⭐/);
+assert.equal(toOwner().length, before + 1, 'о повторе того же платежа не пишем'); assert.match(toOwner().at(-1).text, /50 ⭐.*Ан&lt;на.*@anna/s);
+db.exec("UPDATE users SET name='Анна' WHERE id=5"); assert.match(await ask(9), /Всего: 50 ⭐, донатов: 1, людей: 1.*\d\d\.\d\d\.\d\d \d\d:\d\d, 50 ⭐, .*Анна/s); assert.doesNotMatch(await ask(6), /Донаты<\/b>/); assert.equal(db.prepare('SELECT COUNT(*) n FROM donations').get().n, 1);
 await bot({ message: { chat, from: u, text: '/terms' } }); assert.match(sent.at(-1).text, /21 дня/);
 await bot({ message: { chat, from: u, text: '/paysupport' } }); const data = sent.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
 const press = from => bot({ callback_query: { id: '1', from, data, message: { message_id: 1, chat } } }), refunds = () => sent.filter(x => x.method === 'refundStarPayment').length;
-await press({ id: 6 }); assert.equal(refunds(), 0, 'чужой не вернёт'); await press(u); await press(u); assert.equal(refunds(), 1); assert.equal(db.prepare('SELECT state FROM donations').get().state, 'refunded');
+await press({ id: 6 }); assert.equal(refunds(), 0, 'чужой не вернёт'); await press(u); await press(u); assert.equal(refunds(), 1); assert.equal(db.prepare('SELECT state FROM donations').get().state, 'refunded'); assert.match(toOwner().at(-1).text, /вернул/); assert.match(await ask(9), /Всего: 0 ⭐.*возвращён/s);
+db.exec('DELETE FROM users WHERE id=5'); assert.match(await ask(9), /удалил свои данные/);
 await bot({ message: { chat, from: u, text: '/paysupport' } }); assert.match(sent.at(-1).text, /не нашёл/);
 console.log('Донаты: всё проверено'); process.exit(0);
