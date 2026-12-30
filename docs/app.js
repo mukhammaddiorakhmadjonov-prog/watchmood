@@ -268,7 +268,7 @@ const artBox = c => { const A = artOf(c); setTimeout(seeArt); return `<span clas
 const artEye = 'IntersectionObserver' in window ? new IntersectionObserver(E => E.forEach(async e => { if (!e.isIntersecting) return; const el = e.target, c = C.ALL.find(c => c.id === el.dataset.art); artEye.unobserve(el);
   try { const r = await tm(c.tv ? 'discover/tv' : 'discover/movie', { include_adult: false, ...(c.q || { sort_by: 'vote_average.desc', 'vote_count.gte': 9000 }), ...(c.tv ? { without_genres: T.BAN.join(',') } : {}), page: 1 }), A = (r.results || []).map(m => m.poster_path).filter(Boolean).slice(0, 3); ls.set('art.' + c.id, A); el.innerHTML = art3(A); } catch {} }), { rootMargin: '200px' }) : null;
 const seeArt = () => { if (artEye) document.querySelectorAll('[data-art]:empty').forEach(el => artEye.observe(el)); };
-const hub = () => `<div class="hub">${[['together', 'duo', tr('Выбрать вместе'), tr('На двоих или компанию')], ['friends', 'friends', tr('Друзья'), tr('Совпадение вкусов и советы')]].map(([k, i, t, s]) => `<button data-do="${k}"><i>${ic(i)}</i><b>${t}</b><small>${s}</small></button>`).join('')}</div>`;
+const hub = () => `<div class="hub">${[['together', 'duo', tr('Выбрать вместе'), tr('На двоих или компанию')], ['friends', 'friends', tr('Друзья'), tr('Совпадение вкусов и советы')], ['news', 'bell', tr('Новинки'), tr('Что вышло и что скоро')], ['guide', 'bot', tr('Киногид'), tr('Попроси своими словами')]].map(([k, i, t, s]) => `<button data-do="${k}"><i>${ic(i)}</i><b>${t}</b><small>${s}</small></button>`).join('')}</div>`;
 function drawPick() {
   if (!home && quiz && !result) return drawQuiz();
   if (!home && result) return drawResult();
@@ -813,9 +813,53 @@ function openAdvise(c) {
   open(L); api('friends').then(r => { F = r.friends; }, () => { F = []; }).then(() => layers[layers.length - 1] === L && L.draw());
 }
 const openTitle = id => detail(id).then(m => openFilm(known2(id) || card(m))).catch(() => toast(tr('Нет связи, попробуй ещё раз')));
-/* Ссылки из бота: ?g= общий вечер, ?f= приглашение в друзья, ?p= друг, ?m= фильм */
-const DEEP = ['g', 'f', 'p', 'm'];
-function deep(q) { if (q.g) openRoom(q.g); else if (q.f) openInvite(q.f); else if (q.p) openFriend(q.p, ''); else if (+q.m) openTitle(+q.m); }
+/* ───────── Новинки ─────────
+   Что вышло, что выйдет из моего и что можно подождать. Сами напоминания присылает сервер, здесь их выключатели */
+function openNews() {
+  let got = null, mine = null, next = { film: null, tv: null }, k = 'film'; const on = () => layers[layers.length - 1] === L, rem = () => ({ s: 1, e: 1, f: 1, ...me.rem });
+  const what = n => n.k[0] === 's' ? `${tr('Вышел новый сезон:')} ${n.k.slice(1)}` : n.k[0] === 'e' ? `${tr('Вышла серия:')} ${place(n.k.slice(1).split('.'))}` : n.k === 'c' ? tr('Уже в кино') : tr('Можно смотреть онлайн');
+  const card0 = n => films.get(n.film) || { id: n.film, t: n.t };
+  const L = { find: id => [...(got || []).map(card0), ...(mine || []).map(x => x.f), ...(next.film || []), ...(next.tv || [])].find(f => f.id === id), draw() {
+    const R = rem(), day = f => `<small class="dt">${ic('cal')} ${day2(f)}</small>`, N = next[k];
+    paint(`${topBar(tr('Новинки'))}${got && got.length ? `<h3 class="sec3" style="margin-top:10px">${tr('Недавно вышло')}</h3>${got.map(n => `<div>${row(card0(n), '')}<p class="sub vs">${what(n)}</p></div>`).join('')}` : ''}
+    <h3 class="sec3" ${got && got.length ? '' : 'style="margin-top:10px"'}>${tr('Скоро у тебя')}</h3>${!mine ? `<p class="sub">${tr('Загружаю…')}</p>` : mine.map(x => `<div>${row(x.f, '')}<p class="sub vs">${day(x.d)} ${x.s ? place(x.s) : tr('премьера')}</p></div>`).join('') || `<p class="sub">${tr('Из твоих сериалов и списка «Хочу посмотреть» пока ничего не ожидается.')}</p>`}
+    <h3 class="sec3">${tr('Чего ждут зрители')}</h3><div class="chips">${[['film', tr('Фильмы')], ['tv', tr('Сериалы')]].map(([v, t]) => `<button class="chip" data-nk="${v}" aria-pressed="${k === v}">${ic(v)} ${t}</button>`).join('')}</div><p class="sub" style="font-size:14px">${tr('Нажми на колокольчик: добавлю в «Хочу посмотреть», а бот напишет, когда выйдет.')}</p>
+    ${!N ? `<p class="sub" style="padding:12px 0">${tr('Загружаю…')}</p>` : N.map(f => { const w = (films.get(f.id) || {}).status; return `<div><div class="qr rec">${row(f, '')}<button class="${w === 'want' ? 'want' : 'sec'}" data-bell="${f.id}" aria-pressed="${w === 'want'}" aria-label="${tr('Напомнить')}: ${esc(f.t)}">${ic('bell')}</button></div><p class="sub vs">${day(f.day)}</p></div>`; }).join('') || `<p class="sub">${tr('Здесь пока пусто.')}</p>`}
+    <h3 class="sec3">${tr('О чём напоминать')}</h3>${[['s', tr('Новые сезоны моих сериалов')], ['e', tr('Новые серии, если я посмотрел всё до них')], ['f', tr('Выход фильмов из «Хочу посмотреть»')]].map(([x, t]) => `<button class="tog" data-rem="${x}" aria-pressed="${!!R[x]}">${t}</button>`).join('')}<p class="sub" style="font-size:14px;margin-top:10px">${tr('Бот пишет днём и не чаще одного раза в сутки.')}</p>`);
+  }, keepY() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
+  click(b) { const d = b.dataset;
+    if (d.nk) { k = d.nk; L.keepY(); return loadNext(); }
+    if (d.rem) { me.rem = { ...rem(), [d.rem]: rem()[d.rem] ? 0 : 1 }; saveMe(); buzz(); return L.keepY(); }
+    if (d.bell) { const { day, ...c } = L.find(+d.bell), f = films.get(c.id); put(c, { status: f && f.status === 'want' ? null : 'want', hide: null }); buzz(); if (!f || f.status !== 'want') { const u = tg.initDataUnsafe.user || {}; if (!u.allows_write_to_pm) try { tg.requestWriteAccess(); } catch {} toast(tr('Напомню, когда выйдет')); } return L.keepY(); } } };
+  async function loadNext() {
+    if (next[k]) return; const x = k, tv = x === 'tv', a = new Date(), z = new Date(); a.setDate(a.getDate() + 1); z.setMonth(z.getMonth() + 9); const F = tv ? 'first_air_date' : 'primary_release_date';
+    try { const R = await some([1, 2].map(page => tm(tv ? 'discover/tv' : 'discover/movie', { sort_by: 'popularity.desc', include_adult: false, [F + '.gte']: dstr(a), [F + '.lte']: dstr(z), page, ...(tv ? { without_genres: T.BAN.join(',') } : {}) }))); next[x] = R.flatMap(r => (r.results || []).map(m => tv ? T.norm(m) : m)).filter(m => m.poster_path && !m.ban).map(m => ({ ...card(m), day: m.release_date })).filter((f, i, A) => A.findIndex(g => g.id === f.id) === i).slice(0, 20); } catch { next[x] = []; }
+    if (on()) L.keepY();
+  }
+  async function loadMine() {
+    const y = new Date().getFullYear(), A = [...films.values()].filter(f => isTv(f) ? f.status === 'want' || f.status === 'seen' && f.st !== 'drop' : f.status === 'want' && (!f.y || f.y >= y)).sort((a, b) => (b.st === 'now') - (a.st === 'now') || (b.lw || b.added || 0) - (a.lw || a.added || 0)).slice(0, 40), now = today();
+    try { const D = await some(A.map(f => detail(f.id))); mine = D.map(m => { const n = m.next_episode_to_air; return { f: films.get(m.id) || card(m), d: m.id < 0 ? n && n.air_date : m.release_date, s: m.id < 0 && n && [n.season_number, n.episode_number] }; }).filter(x => x.d && x.d >= now).sort((a, b) => a.d.localeCompare(b.d)); } catch { mine = []; }
+    if (on()) L.keepY();
+  }
+  open(L); loadNext(); loadMine(); api('news').then(r => { got = r.news; if (on()) L.keepY(); }).catch(() => {});
+}
+
+/* ───────── Киногид: просьба обычными словами. То же самое работает в чате с ботом ───────── */
+function openGuide() {
+  let q = '', R = null, busy = false, msg = ''; const ex = [tr('Что-то как «Интерстеллар», но легче'), tr('Добрая комедия на вечер'), tr('Корейский триллер после 2015 года'), tr('Сериал про расследования')];
+  const on = () => layers[layers.length - 1] === L, ask = async more => { if (!more && !q.trim() || busy) return; busy = true; msg = ''; if (!more) R = null; L.draw();
+    try { const r = await post('guide', more ? { more: true } : { q }); if (r.limit) msg = tr('На сегодня вопросы закончились, завтра отвечу снова. Обычный подбор работает без ограничений.'); else if (r.help) msg = tr('Не понял просьбу. Напиши, какой фильм или сериал хочется.'); else if (r.gone || !r.list.length) msg = more ? tr('Больше ничего подходящего не нашлось') : tr('Ничего не нашёл. Попробуй сказать иначе.'); else R = { like: r.like, list: more ? [...R.list, ...r.list] : r.list }; } catch { msg = tr('Нет связи, попробуй ещё раз'); } busy = false; if (on()) { const y = over.scrollTop; L.draw(); if (more) over.scrollTop = y; } };
+  const L = { find: id => ((R || {}).list || []).find(f => f.id === id), input(e) { if (e.id === 'lnew') q = e.value; }, enter() { over.querySelector('#lnew').blur(); ask(); }, draw() { paint(`${topBar(tr('Киногид'))}<p class="sub">${tr('Напиши обычными словами, что хочется посмотреть. Уже просмотренное не предложу.')}</p><div class="addl"><input id="lnew" maxlength="300" enterkeyhint="search" value="${esc(q)}" placeholder="${tr('Что хочется посмотреть?')}" aria-label="${tr('Что хочется посмотреть?')}"><button class="go" data-ask aria-label="${tr('Найти')}" ${busy ? 'disabled' : ''}>${ic('search')}</button></div>
+    ${busy && !R ? `<p class="load" style="padding:14vh 0">${tr('Думаю и ищу…')}</p>` : ''}${msg ? `<p class="sub" style="margin:12px 0">${msg}</p>` : ''}${R ? `${R.like ? `<p class="sub">${tr('Отталкиваюсь от:')} ${esc(R.like)}</p>` : ''}${R.list.map(f => { const w = (films.get(f.id) || {}).status === 'want'; return `<div class="qr rec">${row(f, f.v ? '★\u00a0' + dec(f.v.toFixed(1)) : '')}<button class="${w ? 'want' : 'sec'}" data-gw="${f.id}" aria-pressed="${w}" aria-label="${tr('В очередь')}: ${esc(f.t)}">${ic(w ? 'check' : 'plus')}</button></div>`; }).join('')}<button class="sec wide" style="margin-top:14px" data-more ${busy ? 'disabled' : ''}>${busy ? tr('Думаю и ищу…') : tr('Показать ещё')}</button>` : busy ? '' : `<div class="opts">${ex.map((t, i) => `<button class="opt" data-ex="${i}">${t}</button>`).join('')}</div>`}
+    <button class="sec wide" style="margin-top:14px" data-chat>${ic('bot')} ${tr('Спросить в чате с ботом')}</button>`); },
+    click(b) { const d = b.dataset; if ('ask' in d) return ask(); if ('more' in d) return ask(true); if (d.ex) { q = ex[+d.ex]; return ask(); } if ('chat' in d) { try { tg.openTelegramLink('https://t.me/' + info.bot); } catch {} return; }
+      if (d.gw) { const { v, d: _, ...c } = L.find(+d.gw), f = films.get(c.id); put(c, { status: f && f.status === 'want' ? null : 'want', hide: null }); buzz(); const y = over.scrollTop; L.draw(); over.scrollTop = y; } } };
+  open(L);
+}
+
+/* Ссылки из бота: ?n=1 новинки, ?g= общий вечер, ?f= приглашение в друзья, ?p= друг, ?m= фильм */
+const DEEP = ['g', 'f', 'p', 'm', 'n'];
+function deep(q) { if (q.g) openRoom(q.g); else if (q.f) openInvite(q.f); else if (q.p) openFriend(q.p, ''); else if (+q.m) openTitle(+q.m); else if (q.n) openNews(); }
 
 /* ───────── Свайп дневника ───────── */
 function openSwipe() {
@@ -949,6 +993,8 @@ main.addEventListener('click', async e => {
   if (k === 'wantlist') return openWant();
   if (k === 'together') return openTogether();
   if (k === 'friends') return openFriends();
+  if (k === 'news') return openNews();
+  if (k === 'guide') return openGuide();
   if (k === 'about') return openAbout();
   if (k === 'lists') return openLists();
   if (k === 'mylists') return openMyLists();

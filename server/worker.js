@@ -4,6 +4,8 @@
 import { LANGS, TEXT, langOf } from './texts.js';
 import { bump, EVENTS, report } from './stats.js';
 import { about, samples } from './translate.js';
+import { GUIDE, guide, guideChat, guideDemo } from './guide.js';
+import { NEWS, checkNews, sendNews, recent } from './news.js';
 import { social, SOCIAL, wipeSocial, sweep, openTo, newCode } from './social.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
@@ -26,7 +28,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS texts(film INTEGER, lang TEXT, text TEXT, auto INTEGER, at INTEGER, PRIMARY KEY(film, lang)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS counts(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day, k)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID`,
-  ...SOCIAL
+  ...SOCIAL, ...NEWS, ...GUIDE
 ];
 let ready = null;
 /* Эти колонки добавлены позже: в старой базе их ещё нет. Владелец: самый первый человек в базе, запоминается навсегда */
@@ -115,9 +117,11 @@ async function onUpdate(env, up) {
     await ensureUser(db, m.from, call ? host && host.code : ref && ref[2]);
     const T = await userText(db, m.from);
     if (call) return tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: !host ? T.oldLink : call === 'g' ? T.roomCall(esc(host.name)) : T.friendCall(esc(host.name)), reply_markup: host ? openTo(env, call === 'g' ? T.join : T.look, { [call]: ref[2] }) : openBtn(env, T.open) });
-    await tg(env, 'sendMessage', { chat_id: m.chat.id, reply_markup: openBtn(env, T.open), text: /^\/start/.test(m.text || '') ? T.hi : T.live });
+    if (m.text && m.text[0] !== '/') { const r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(m.from.id).first(); await bump(db, 'guide', now()); return guideChat(env, m.from, langOf(r && r.lang, m.from.language_code), m.text, false, tg); }
+    await tg(env, 'sendMessage', { chat_id: m.chat.id, reply_markup: openBtn(env, T.open), text: /^\/start/.test(m.text || '') ? T.hi : T.guideHelp });
   }
   if (!q || !q.message) return;
+  if (q.data === 'g:more') { await tg(env, 'answerCallbackQuery', { callback_query_id: q.id }); const r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(q.from.id).first(); return guideChat(env, q.from, langOf(r && r.lang, q.from.language_code), '', true, tg); }
   const [kind, val, id] = String(q.data).split(':'), film = Number(id), user = q.from.id;
   const at = { chat_id: q.message.chat.id, message_id: q.message.message_id };
   const ask = await db.prepare('SELECT * FROM asks WHERE user=? AND film=?').bind(user, film).first();
@@ -149,8 +153,9 @@ async function onUpdate(env, up) {
 async function sendAsks(env) {
   await schema(env.DB);
   const { results } = await env.DB.prepare(`SELECT user,film,title,(SELECT lang FROM users WHERE id=asks.user) lang FROM asks WHERE state='wait' AND due<=? ORDER BY due LIMIT 40`).bind(now()).all();
-  const done = [];
+  const done = []; let n = 0;
   for (const a of results) {
+    n++;
     const T = TEXT[langOf(a.lang)], r = await tg(env, 'sendMessage', { chat_id: a.user, text: (a.film < 0 ? T.asktv : T.ask)(esc(a.title)), parse_mode: 'HTML', reply_markup: (a.film < 0 ? ASKTV : ASK)(a.film, T) });
     if (r.ok) done.push(env.DB.prepare(`UPDATE asks SET state='sent' WHERE user=? AND film=?`).bind(a.user, a.film));
     else if ([400, 403].includes(r.error_code)) done.push(env.DB.prepare('DELETE FROM asks WHERE user=? AND film=?').bind(a.user, a.film));
@@ -158,6 +163,14 @@ async function sendAsks(env) {
   }
   done.push(env.DB.prepare(`DELETE FROM asks WHERE state IN ('done','sent') AND due<?`).bind(now() - 30 * DAY));
   await env.DB.batch(done);
+  return n;
+}
+/* За один запуск бесплатный сервер разрешает 50 внешних запросов: сначала вопросы, потом новинки, остаток на проверку новинок */
+async function tick(env) {
+  let left = 45 - (await sendAsks(env) || 0);
+  if (left > 0) left -= await sendNews(env, Math.min(left, 20), tg);
+  if (left > 0) await checkNews(env, left);
+  await sweep(env.DB);
 }
 
 /* ── TMDB: только нужные адреса, ключ остаётся здесь ── */
@@ -187,7 +200,7 @@ async function api(req, env, u, path) {
   }
   if (path === 'me' && req.method === 'DELETE') {
     await wipeSocial(db, id);
-    await db.batch(['DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
+    await db.batch(['DELETE FROM notices WHERE user=?', 'DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
     return json({ ok: true });
   }
   if (path === 'sync' && req.method === 'POST') {
@@ -209,6 +222,8 @@ async function api(req, env, u, path) {
     if (q.length) await db.batch(q);
     return json({ ok: true });
   }
+  if (path === 'guide' && req.method === 'POST') { const b = await req.json(), r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(id).first(); if (!b.more && !String(b.q || '').trim()) return json({ error: 'bad' }, 400); await bump(db, 'guide', now()); return json(await guide(env, id, langOf(r && r.lang, u.language_code), String(b.q || ''), !!b.more)); }
+  if (path === 'news' && req.method === 'GET') return json({ news: await recent(db, id) });
   if (path === 'event' && req.method === 'POST') { const { k } = await req.json(); if (!EVENTS.includes(k)) return json({ error: 'bad' }, 400); await bump(db, k, now()); return json({ ok: true }); }
   if (path === 'ask' && req.method === 'POST') {
     const b = await req.json(), payload = JSON.stringify(b.payload || {});
@@ -277,7 +292,7 @@ async function healHook(env) {
 }
 
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
-async function setup(env, origin, uz) {
+async function setup(env, origin, uz, demo) {
   const L = [], ok = (n, v, h) => { L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`); return v; };
   /* Сбой одной проверки не роняет страницу; ключи из текста ошибки вырезаем */
   const hide = e => [env.BOT_TOKEN, env.TMDB_TOKEN].filter(Boolean).reduce((t, k) => t.split(k).join('***'), String(e && e.message || e)).replace(/\d{6,}:[\w-]{20,}|eyJ[\w.-]+/g, '***').slice(0, 200);
@@ -302,6 +317,7 @@ async function setup(env, origin, uz) {
     for (const l of LANGS) await tg(env, 'setMyCommands', { commands: Object.entries(TEXT[l].cmd).map(([command, description]) => ({ command, description })), ...(l === 'ru' ? {} : { language_code: l }) });
   });
   if (uz) await step('Перевод', async () => { L.push(...await samples(env, now())); });
+  if (demo) { await schema(env.DB); L.push(...await guideDemo(env)); }
   /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
   if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));
   return new Response(L.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -314,7 +330,7 @@ const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= 
 export default {
   async fetch(req, env0) {
     const env = clean(env0), url = new URL(req.url), origin = new URL(env.APP_URL).origin;
-    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'));
+    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'), url.searchParams.has('guide'));
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
       let up = {};
@@ -337,5 +353,5 @@ export default {
     res.headers.set('Access-Control-Max-Age', '86400');
     return res;
   },
-  async scheduled(_, env, c) { const e = clean(env); c.waitUntil(healHook(e).catch(x => console.error('hook', x)).then(() => sendAsks(e)).then(() => sweep(e.DB))); }
+  async scheduled(_, env, c) { const e = clean(env); c.waitUntil(healHook(e).catch(x => console.error('hook', x)).then(() => tick(e))); }
 };
