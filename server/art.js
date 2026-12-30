@@ -52,7 +52,7 @@ fetch('/share/${m[1]}.jpg').then(r=>r.blob()).then(b=>{const f=new File([b],'wat
 /* Проверка глазами: /setup?hero=1. Фильмы постоянные, результат хранится, поэтому запас страницей не потратить */
 const SHOW = [522627, 10191, 157336];
 export async function heroDemo(env) {
-  const L = []; for (const f of SHOW) for (const n of [0, 1]) { const r = await hero(env, 0, f, n), t = r.ok ? `${(await r.arrayBuffer()).byteLength} байт` : await r.text(); if (!r.ok) { L.push(`Герой ${f}/${n}: ${r.status} ${await r.text()}`); continue; }
+  const L = []; for (const f of SHOW) for (const n of [0, 1]) { const r = await hero(env, 0, f, n); if (!r.ok) { L.push(`Герой ${f}/${n}: ${r.status} ${await r.text()}`); continue; }
     /* Силуэт знаками: # фигура, точка пустота */
     const b = await r.arrayBuffer(), W = 48, x = new Uint8Array(await (await env.IMAGES.input(new Response(b).body).transform({ width: W }).output({ format: 'rgba' })).response().arrayBuffer()), H = x.length / 4 / W | 0; L.push('', `Герой ${f}/${n}: ${b.byteLength} байт`);
     for (let y = 0; y < H; y += 2) L.push(Array.from({ length: W }, (_, i) => { const a = x[(y * W + i) * 4 + 3]; return a > 170 ? '#' : a > 60 ? '+' : '.'; }).join(''));
