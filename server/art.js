@@ -51,7 +51,12 @@ fetch('/share/${m[1]}.jpg').then(r=>r.blob()).then(b=>{const f=new File([b],'wat
 }
 /* Проверка глазами: /setup?hero=1. Фильмы постоянные, результат хранится, поэтому запас страницей не потратить */
 const SHOW = [522627, 10191, 157336];
-export const heroShow = async (env, s) => { const [f, n] = String(s).split('.').map(Number); if (!SHOW.includes(f) || n !== 0 && n !== 1) return null; const r = await hero(env, 0, f, n); return r.ok ? (await env.IMAGES.input(r.body).output({ format: 'image/jpeg', background: '#00c040' })).response() : r; };   // /setup?hero=10191.0 показывает саму картинку
 export async function heroDemo(env) {
-  const L = []; for (const f of SHOW) for (const n of [0, 1]) { const r = await hero(env, 0, f, n), t = r.ok ? `${(await r.arrayBuffer()).byteLength} байт` : await r.text(); L.push(`Герой ${f}/${n}: ${r.status} ${t}`); } return L;
+  const L = []; for (const f of SHOW) for (const n of [0, 1]) { const r = await hero(env, 0, f, n), t = r.ok ? `${(await r.arrayBuffer()).byteLength} байт` : await r.text(); if (!r.ok) { L.push(`Герой ${f}/${n}: ${r.status} ${await r.text()}`); continue; }
+    /* Силуэт знаками: # фигура, точка пустота */
+    const b = await r.arrayBuffer(), W = 48, x = new Uint8Array(await (await env.IMAGES.input(new Response(b).body).transform({ width: W }).output({ format: 'rgba' })).response().arrayBuffer()), H = x.length / 4 / W | 0; L.push('', `Герой ${f}/${n}: ${b.byteLength} байт`);
+    for (let y = 0; y < H; y += 2) L.push(Array.from({ length: W }, (_, i) => { const a = x[(y * W + i) * 4 + 3]; return a > 170 ? '#' : a > 60 ? '+' : '.'; }).join(''));
+  }
+  const i = await (await fetch('https://api.themoviedb.org/3/movie/10191', { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}` } })).json(), q = await poster('/img/w342' + i.poster_path); L.push('', `Обложка через сервер: ${q.status} ${q.headers.get('Content-Type')} ${(await q.arrayBuffer()).byteLength} байт`);
+  return L;
 }
