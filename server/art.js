@@ -51,7 +51,7 @@ fetch('/share/${m[1]}.jpg').then(r=>r.blob()).then(b=>{const f=new File([b],'wat
 }
 /* Проверка глазами: /setup?hero=1. Фильмы постоянные, результат хранится, поэтому запас страницей не потратить */
 const SHOW = [522627, 10191, 157336];
-export const heroShow = (env, s) => { const [f, n] = String(s).split('.').map(Number); return SHOW.includes(f) && (n === 0 || n === 1) ? hero(env, 0, f, n) : null; };   // /setup?hero=10191.0 показывает саму картинку
+export const heroShow = async (env, s) => { const [f, n] = String(s).split('.').map(Number); if (!SHOW.includes(f) || n !== 0 && n !== 1) return null; const r = await hero(env, 0, f, n); return r.ok ? (await env.IMAGES.input(r.body).output({ format: 'image/jpeg', background: '#00c040' })).response() : r; };   // /setup?hero=10191.0 показывает саму картинку
 export async function heroDemo(env) {
   const L = []; for (const f of SHOW) for (const n of [0, 1]) { const r = await hero(env, 0, f, n), t = r.ok ? `${(await r.arrayBuffer()).byteLength} байт` : await r.text(); L.push(`Герой ${f}/${n}: ${r.status} ${t}`); } return L;
 }
