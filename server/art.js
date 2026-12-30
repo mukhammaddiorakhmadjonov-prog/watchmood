@@ -15,13 +15,13 @@ export async function poster(path) {
   return new Response(r.body, { headers: { 'Content-Type': r.headers.get('Content-Type') || 'image/jpeg', 'Cache-Control': 'public, max-age=2592000', 'Access-Control-Allow-Origin': '*' } });
 }
 /* Герой с плаката без надписей. Вырезает Cloudflare Images, бесплатно 5000 картинок в месяц, поэтому готовое храним, а новое ограничиваем */
-const PER_USER = 24, PER_DAY = 150, bytes = x => x instanceof ArrayBuffer ? new Uint8Array(x) : Uint8Array.from(x);
+const PER_USER = 30, PER_DAY = 150, bytes = x => x instanceof ArrayBuffer ? new Uint8Array(x) : Uint8Array.from(x);
 export async function hero(env, user, film, n) {
   const no = (why, status = 404) => new Response(JSON.stringify({ error: why }), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   const r = await fetch(`https://api.themoviedb.org/3/${film < 0 ? 'tv' : 'movie'}/${Math.abs(film)}/images?include_image_language=null`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' }, cf: { cacheEverything: true, cacheTtl: 7 * DAY } });
   if (!r.ok) return no('tmdb', 502);
   const j = await r.json(), by = L => (L || []).filter(x => !x.iso_639_1 && IMG.test('/img/w780' + x.file_path)).sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0) || (b.vote_average || 0) - (a.vote_average || 0));
-  const L = [...by(j.posters).slice(0, 2), ...by(j.backdrops).slice(0, 1)], x = L[n]; if (!x) return no('none');
+  const L = [...by(j.posters).slice(0, 3), ...by(j.backdrops).slice(0, 2)], x = L[n]; if (!x) return no('none');
   const out = b => new Response(b, { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=604800' } });
   const old = await env.DB.prepare('SELECT img FROM cuts WHERE path=?').bind(x.file_path).first(); if (old) return old.img ? out(bytes(old.img)) : no('bad');
   if (!env.IMAGES || !await allow(env.DB, 'cut' + user, PER_USER) || !await allow(env.DB, 'cut-all', PER_DAY)) return no('limit', 429);

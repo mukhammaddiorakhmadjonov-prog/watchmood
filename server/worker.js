@@ -260,7 +260,7 @@ async function api(req, env, u, path) {
     }
     return json({ ok: true });
   }
-  const hr = /^hero\/(-?\d{1,9})\/([0-2])$/.exec(path); if (hr && req.method === 'GET') return hero(env, id, Number(hr[1]), Number(hr[2]));
+  const hr = /^hero\/(-?\d{1,9})\/([0-4])$/.exec(path); if (hr && req.method === 'GET') return hero(env, id, Number(hr[1]), Number(hr[2]));
   if (path === 'export/share' && req.method === 'POST') { const r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(id).first(), x = await putShare(env, req, id, r && r.lang); return json(x, x.error ? x.error === 'limit' ? 429 : 400 : 200); }
   if (path === 'export/card' && req.method === 'POST') {
     if (Number(req.headers.get('Content-Length')) > 5e6) return json({ error: 'bad' }, 400);
