@@ -21,8 +21,10 @@ function figure(im) {
   const k = Math.min(1, 640 / im.width), w = Math.round(im.width * k), h = Math.round(im.height * k), cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(im, 0, 0, w, h);
   const d = c.getImageData(0, 0, w, h).data; let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0, l = 0, r = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 120) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (x < 2) l++; if (x > w - 3) r++; }
-  const a = n / (w * h), bw = x1 - x0 + 1, bh = y1 - y0 + 1; if (a < .07 || a > .72 || bw < 90 || bh < 150 || Math.max(l, r) / 2 > bh * .45 || n / (bw * bh) > .93) return null;
-  const o = document.createElement('canvas'); o.width = bw; o.height = bh; o.getContext('2d').drawImage(cv, x0, y0, bw, bh, 0, 0, bw, bh); return o;
+  const a = n / (w * h), bw = x1 - x0 + 1, bh = y1 - y0 + 1; if (a < .07 || a > .72 || bw < 90 || bh < 150 || n / (bw * bh) > .93) return null;
+  /* Плакат обрезал фигуру сбоку: такую ставим вплотную к краю карточки. Обрезана с двух сторон: не берём */
+  const cl = l / 2 > bh * .25, cr = r / 2 > bh * .25; if (cl && cr) return null;
+  const o = document.createElement('canvas'); o.width = bw; o.height = bh; o.getContext('2d').drawImage(cv, x0, y0, bw, bh, 0, 0, bw, bh); return { im: o, side: cl ? 'l' : cr ? 'r' : '' };
 }
 /* o = {word, year, G, bot, back(f) кадр фильма, hero(f, n) вырезанный герой} */
 async function draw(L, s, o) {
@@ -38,9 +40,11 @@ async function draw(L, s, o) {
   const deep = low || bg; if (deep) { cover(deep, 0, 1270, W, 650); shade(1269, H, Z.length ? [[0, 1], [.35, .6], [1, .35]] : [[0, 1], [.4, .3], [1, .25]]); }
   /* Герои стоят внизу, как наклейки: светлый контур отделяет их от фона */
   const days = s.hours >= 48 ? pl(Math.round(s.hours / 24), 'сутки', 'суток', 'суток') : '', Y = days ? 590 : 550, fy = Y + 500, K = facts(L, s, o.G), room = Math.min(720, H - 12 - fy - Math.ceil(K.length / 2) * 112);   // герои не закрывают факты
-  const place = { 1: [[.5, room]], 2: [[.27, room], [.74, room * .93]], 3: [[.5, room], [.2, room * .87], [.81, room * .87]] }[Z.length] || [];
-  const put = (im, cx, hh, ww) => { const k = Math.min(hh / im.height, ww / im.width), w = im.width * k, h = im.height * k, x = Math.max(-w * .12, Math.min(W - w * .88, cx * W - w / 2)), y = H - h; c.save(); c.shadowColor = '#fff'; c.shadowBlur = 0; for (let i = 0; i < 12; i++) { c.shadowOffsetX = 5 * Math.cos(i * Math.PI / 6); c.shadowOffsetY = 5 * Math.sin(i * Math.PI / 6); c.drawImage(im, x, y, w, h); } c.shadowColor = 'transparent'; c.drawImage(im, x, y, w, h); c.restore(); };
-  Z.forEach((im, i) => put(im, ...place[i], Z.length > 2 ? 440 : Z.length > 1 ? 540 : 860));
+  const at = {}, flip = im => { const v = document.createElement('canvas'); v.width = im.width; v.height = im.height; const q = v.getContext('2d'); q.translate(im.width, 0); q.scale(-1, 1); q.drawImage(im, 0, 0); return v; };
+  for (const z of Z.filter(z => z.side)) { const o2 = z.side === 'l' ? 'r' : 'l'; if (!at[z.side]) at[z.side] = z; else if (!at[o2]) at[o2] = { im: flip(z.im), side: o2 }; }
+  for (const z of Z.filter(z => !z.side)) { const s2 = (Z.length === 1 || at.l && at.r ? ['c'] : ['l', 'r', 'c']).find(k => !at[k]); if (s2) at[s2] = z; }
+  const put = ({ im, side }, cx, hh, ww) => { const k = Math.min(hh / im.height, ww / im.width), w = im.width * k, h = im.height * k, x = side === 'l' ? 0 : side === 'r' ? W - w : Math.max(-w * .12, Math.min(W - w * .88, cx * W - w / 2)), y = H - h; c.save(); c.shadowColor = '#fff'; c.shadowBlur = 0; for (let i = 0; i < 12; i++) { c.shadowOffsetX = 5 * Math.cos(i * Math.PI / 6); c.shadowOffsetY = 5 * Math.sin(i * Math.PI / 6); c.drawImage(im, x, y, w, h); } c.shadowColor = 'transparent'; c.drawImage(im, x, y, w, h); c.restore(); };
+  const cnt = Object.keys(at).length, ww = cnt > 2 ? 440 : cnt > 1 ? 560 : 900; for (const [k, cx, h] of [['c', .5, 1], ['l', cnt > 2 ? .2 : .26, cnt > 2 ? .87 : 1], ['r', cnt > 2 ? .81 : .75, cnt > 2 ? .87 : .94]]) if (at[k]) put(at[k], cx, room * h, ww);
   const fit = (t, w, z, x, y, wt = 600) => { t = String(t); do c.font = F(wt, z); while (c.measureText(t).width > w && (z -= 1) > 22); while (c.measureText(t).width > w && t.length > 4) t = t.slice(0, -2).trimEnd() + '…'; c.fillText(t, x, y); };
   c.font = F(600, 40); c.fillStyle = '#fff'; c.fillText('WATCH', M, 150); const lw = c.measureText('WATCH').width; c.fillStyle = '#ff3b45'; c.fillText('MOOD', M + lw, 150);
   c.textAlign = 'right'; c.fillStyle = '#ffffffd9'; fit(o.bot, 520, 32, W - M, 156, 500); c.textAlign = 'left';

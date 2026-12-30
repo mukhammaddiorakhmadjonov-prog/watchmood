@@ -18,7 +18,7 @@ export const sign = (user, t = Math.floor(Date.now() / 1000)) => {
 };
 /* Картинка-заглушка: цветной прямоугольник или фигура на прозрачном фоне */
 export function png(n, cut, w = 200, h = 300) {
-  const raw = Buffer.alloc((w * 4 + 1) * h), hue = n * 47 % 256; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * (w * 4 + 1) + 1 + x * 4, on = (x - 100) ** 2 + (y - 70) ** 2 < 1600 || y > 110 && Math.abs(x - 100) < 30 + (y - 110) / 5; raw[i] = on ? hue : 60; raw[i + 1] = on ? 255 - hue : 70 + y / 4; raw[i + 2] = on ? 120 : 90 + hue / 3; raw[i + 3] = cut && !on ? 0 : 255; }
+  const raw = Buffer.alloc((w * 4 + 1) * h), hue = n * 47 % 256; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * (w * 4 + 1) + 1 + x * 4, sh = cut && n % 2 ? 165 : 100, on = (x - sh) ** 2 + (y - 70) ** 2 < 1600 || y > 110 && Math.abs(x - sh) < 30 + (y - 110) / 5; raw[i] = on ? hue : 60; raw[i + 1] = on ? 255 - hue : 70 + y / 4; raw[i + 2] = on ? 120 : 90 + hue / 3; raw[i + 3] = cut && !on ? 0 : 255; }
   const ch = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc32(b)); return Buffer.concat([l, b, c]); }, hd = Buffer.alloc(13); hd.writeUInt32BE(w); hd.writeUInt32BE(h, 4); hd[8] = 8; hd[9] = 6;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ch('IHDR', hd), ch('IDAT', deflateSync(raw)), ch('IEND', Buffer.alloc(0))]);
 }
