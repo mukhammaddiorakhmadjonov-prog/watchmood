@@ -156,11 +156,11 @@ async function sendAsks(env) {
 }
 
 /* ── TMDB: только нужные адреса, ключ остаётся здесь ── */
-const TMDB_OK = /^(discover\/(movie|tv)|trending\/(movie|tv)\/(day|week)|search\/(movie|tv|person)|(movie|tv)\/\d{1,9}(\/recommendations)?)$/;
+const TMDB_OK = /^(discover\/(movie|tv)|trending\/(movie|tv)\/(day|week)|search\/(movie|tv|person)|(movie|tv)\/\d{1,9}(\/recommendations)?|tv\/\d{1,9}\/season\/\d{1,3})$/;
 async function tmdb(env, path, search) {
   if (!TMDB_OK.test(path)) return json({ error: 'path' }, 404);
   const r = await fetch(`https://api.themoviedb.org/3/${path}${search}`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' },
-    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': /^(movie|tv)\//.test(path) ? 7 * DAY : 3600, '400-599': 0 } } });
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': /^movie\//.test(path) ? 7 * DAY : /^tv\//.test(path) ? DAY / 2 : 3600, '400-599': 0 } } });
   return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': r.ok ? 'private, max-age=3600' : 'no-store' } });
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });

@@ -2,12 +2,12 @@
 (function () {
 'use strict';
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-const { tr, pl, dec } = window.WMI18n;
+const { tr, pl, dec, lang } = window.WMI18n;
 const MON = [tr('Январь'),tr('Февраль'),tr('Март'),tr('Апрель'),tr('Май'),tr('Июнь'),tr('Июль'),tr('Август'),tr('Сентябрь'),tr('Октябрь'),tr('Ноябрь'),tr('Декабрь')];
 const month = d => d ? MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : tr('Когда-то');
 /* Сериал, который смотришь сейчас, стоит первым и в своей группе. state: «смотрю, сезон 2» */
 const isTv = f => f.id < 0, now = f => isTv(f) && f.st === 'now';
-const state = f => isTv(f) && f.st ? `${f.st === 'now' ? tr('смотрю') : tr('бросил')}, ${tr('сезон')} ${f.sn || 1}` : '';
+const state = f => isTv(f) && f.st ? `${f.st === 'now' ? tr('смотрю') : tr('бросил')}, ${lang === 'uz' ? (f.sn || 1) + '-fasl' : tr('сезон') + ' ' + (f.sn || 1)}${f.nx && f.st === 'now' ? lang === 'uz' ? ` ${f.nx[1]}-qism` : ` ${tr('серия')} ${f.nx[1]}` : ''}` : '';
 const group = f => now(f) ? tr('Смотрю сейчас') : month(f.date);
 const words = L => { const s = L.filter(isTv).length, n = L.length - s; return [n || !s ? pl(n, 'фильм', 'фильма', 'фильмов') : '', s ? pl(s, 'сериал', 'сериала', 'сериалов') : ''].filter(Boolean).join(', '); };
 const order = L => [...L].sort((a, b) => now(b) - now(a) || (b.date || '').localeCompare(a.date || '') || (b.added || 0) - (a.added || 0));
@@ -37,7 +37,7 @@ function text(all, o) {
 }
 function csv(all, o) {
   const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const cols = [['tmdbID', f => isTv(f) ? '' : f.id], ['Type', f => isTv(f) ? 'series' : 'film'], ['tmdbSeriesID', f => isTv(f) ? -f.id : ''], ['Status', f => isTv(f) ? { now: 'watching', drop: 'dropped' }[f.st] || 'finished' : ''], ['Season', f => f.st ? f.sn || 1 : ''], ['Title', f => f.o || f.t], ['TitleLocal', f => f.t], ['Year', f => f.y], ['WatchedDate', f => f.date], ['Rewatch', f => f.re ? 'true' : '']];
+  const cols = [['tmdbID', f => isTv(f) ? '' : f.id], ['Type', f => isTv(f) ? 'series' : 'film'], ['tmdbSeriesID', f => isTv(f) ? -f.id : ''], ['Status', f => isTv(f) ? { now: 'watching', drop: 'dropped' }[f.st] || 'finished' : ''], ['Season', f => f.st ? f.sn || 1 : ''], ['NextEpisode', f => f.nx ? f.nx[1] : ''], ['EpisodesWatched', f => f.st ? f.wn : ''], ['Title', f => f.o || f.t], ['TitleLocal', f => f.t], ['Year', f => f.y], ['WatchedDate', f => f.date], ['Rewatch', f => f.re ? 'true' : '']];
   if (o.rating) cols.push(['Rating10', f => f.rating]);
   if (o.review) cols.push(['Review', f => f.review]);
   if (o.note) cols.push(['Comment', f => f.note], ['With', f => f.with]);
@@ -101,7 +101,7 @@ function stats(L) {
   const r = L.filter(f => f.rating), months = Array(12).fill(0), rates = Array(10).fill(0);
   for (const f of L) if (f.date) months[+f.date.slice(5, 7) - 1]++; for (const f of r) rates[f.rating - 1]++;
   const more = R => { const t = R.filter(x => x[1] > 1); return t.length ? t : []; };   // один фильм ещё не любимый режиссёр
-  return { n: L.length, hours: Math.round(L.reduce((s, f) => s + (f.st ? (f.m || 0) * Math.max(0, (f.sn || 1) - 1) / (f.s || 1) : f.m || 0), 0) / 60), avg: r.length ? r.reduce((s, f) => s + f.rating, 0) / r.length : 0, rated: r.length, fav: L.filter(f => f.fav).length,
+  return { n: L.length, hours: Math.round(L.reduce((s, f) => s + (f.st ? (f.m || 0) * (f.en ? f.wn / f.en : Math.max(0, (f.sn || 1) - 1) / (f.s || 1)) : f.m || 0), 0) / 60), avg: r.length ? r.reduce((s, f) => s + f.rating, 0) / r.length : 0, rated: r.length, fav: L.filter(f => f.fav).length,
     genres: top(f => f.g), dir: more(top(f => f.d)), act: more(top(f => f.a)), dec: top(f => f.y ? [Math.floor(f.y / 10) * 10] : []).sort((a, b) => b[0] - a[0]), months, rates };
 }
 /* Картинка 1080×1350: числа, три лучших постера, жанр и режиссёр. Отзывов и комментариев на ней нет */
