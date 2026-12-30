@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { crc32, deflateSync } from 'node:zlib';
 import worker from '../server/worker.js';
 export const TOKEN = '123456:TESTTESTTESTTESTTESTTESTTESTTEST';
 function d1() {
@@ -15,13 +16,20 @@ export const sign = (user, t = Math.floor(Date.now() / 1000)) => {
   const k = createHmac('sha256', 'WebAppData').update(TOKEN).digest();
   return new URLSearchParams({ ...p, hash: createHmac('sha256', k).update(s).digest('hex') }).toString();
 };
+/* Картинка-заглушка: цветной прямоугольник или фигура на прозрачном фоне */
+export function png(n, cut, w = 200, h = 300) {
+  const raw = Buffer.alloc((w * 4 + 1) * h), hue = n * 47 % 256; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * (w * 4 + 1) + 1 + x * 4, on = (x - 100) ** 2 + (y - 70) ** 2 < 1600 || y > 110 && Math.abs(x - 100) < 30 + (y - 110) / 5; raw[i] = on ? hue : 60; raw[i + 1] = on ? 255 - hue : 70 + y / 4; raw[i + 2] = on ? 120 : 90 + hue / 3; raw[i + 3] = cut && !on ? 0 : 255; }
+  const ch = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc32(b)); return Buffer.concat([l, b, c]); }, hd = Buffer.alloc(13); hd.writeUInt32BE(w); hd.writeUInt32BE(h, 4); hd[8] = 8; hd[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ch('IHDR', hd), ch('IDAT', deflateSync(raw)), ch('IEND', Buffer.alloc(0))]);
+}
 export const sent = [];
 const GEN = [28, 12, 16, 35, 80, 18, 10751, 14, 27, 9648, 10749, 878, 53];
-const movie = id => ({ id, title: 'Фильм «' + id + '»', original_title: 'Movie <b>' + id + '</b>', release_date: `${1975 + id % 50}-05-01`, genre_ids: [GEN[id % 13], GEN[(id * 7) % 13]], poster_path: '/' + id + '.jpg', vote_average: 5 + id % 40 / 10, vote_count: 500 + id * 13 % 9000, original_language: 'en', adult: false });
+const movie = id => ({ id, title: 'Фильм «' + id + '»', original_title: 'Movie <b>' + id + '</b>', backdrop_path: '/back' + id + '.jpg', release_date: `${1975 + id % 50}-05-01`, genre_ids: [GEN[id % 13], GEN[(id * 7) % 13]], poster_path: '/' + id + '.jpg', vote_average: 5 + id % 40 / 10, vote_count: 500 + id * 13 % 9000, original_language: 'en', adult: false });
 const TVG = [10759, 16, 35, 80, 18, 10751, 9648, 10765, 10768, 10766, 10764];
 const show = id => ({ id, name: 'Сериал «' + id + '»', original_name: 'Show ' + id, first_air_date: `${1995 + id % 30}-05-01`, genre_ids: [TVG[id % 11], TVG[(id * 7) % 10]], poster_path: '/' + id + '.jpg', vote_average: 5 + id % 40 / 10, vote_count: 200 + id * 13 % 4000, original_language: 'en', adult: false });
 export const asked = [];
 function fakeTmdb(u) {
+  if (/\/images$/.test(u.pathname)) { const n = /(\d+)\/images/.exec(u.pathname)[1]; return { posters: [{ file_path: `/poster${n}.jpg`, iso_639_1: null }], backdrops: [] }; }
   asked.push(u.pathname + u.search);
   if (/\/(discover|trending|search)?\/?tv\b/.test(u.pathname)) {
     const d = /tv\/(\d+)(\/rec)?/.exec(u.pathname), pg = +(u.searchParams.get('page') || 1);
@@ -37,9 +45,10 @@ function fakeTmdb(u) {
   return { results: Array.from({ length: 20 }, (_, i) => movie(seed + pg * 20 + i)) };
 }
 export function start(port, appOrigin) {
-  const env = { DB: d1(), BOT_TOKEN: TOKEN, TMDB_TOKEN: 'eyJa.b.c', BOT_NAME: 'watchmood_app_bot', APP_URL: appOrigin + '/', AI: { n: 0, async run(m, o) { this.n++; if (this.fail) throw Error('лимит'); return { response: this.say ?? 'O\'zbekcha tavsif' }; } } }, real = globalThis.fetch;
+  const env = { DB: d1(), BOT_TOKEN: TOKEN, TMDB_TOKEN: 'eyJa.b.c', BOT_NAME: 'watchmood_app_bot', APP_URL: appOrigin + '/', IMAGES: { n: 0, input() { const me = this; return { transform() { return this; }, async output() { me.n++; return { response: () => new Response(png(me.n * 3, true)) }; } }; } }, AI: { n: 0, async run(m, o) { this.n++; if (this.fail) throw Error('лимит'); return { response: this.say ?? 'O\'zbekcha tavsif' }; } } }, real = globalThis.fetch;
   globalThis.fetch = async (url, o = {}) => {
     const u = new URL(url);
+    if (u.host === 'image.tmdb.org') return new Response(png(+(/(\d+)\.jpg/.exec(u.pathname) || [])[1] || 1, false), { headers: { 'Content-Type': 'image/png' } });
     if (u.host === 'api.themoviedb.org') return Response.json(fakeTmdb(u));
     if (u.host === 'api.telegram.org') {
       const method = u.pathname.split('/').pop();
@@ -52,7 +61,7 @@ export function start(port, appOrigin) {
   const T = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
   const srv = createServer(async (q, s) => {
     const p = q.url.split('?')[0];
-    if (/^\/(api|setup|bot)/.test(p)) { const b = []; for await (const c of q) b.push(c); const r = await call(q.url, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined }); s.writeHead(r.status, Object.fromEntries(r.headers)); return s.end(Buffer.from(await r.arrayBuffer())); }
+    if (/^\/(api|setup|bot|img|share)/.test(p)) { const b = []; for await (const c of q) b.push(c); const r = await call(q.url, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined }); s.writeHead(r.status, Object.fromEntries(r.headers)); return s.end(Buffer.from(await r.arrayBuffer())); }
     try { const f = p === '/' ? '/index.html' : p, d = readFileSync(new URL('../docs' + f, import.meta.url)); s.writeHead(200, { 'Content-Type': T[f.split('.').pop()] || '' }); s.end(d); } catch { s.writeHead(404); s.end(); }
   }).listen(port);
   return { env, call, srv, cron: () => new Promise(r => worker.scheduled({}, env, { waitUntil: p => p.then(r) })) };

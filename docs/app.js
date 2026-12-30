@@ -430,7 +430,7 @@ function openStats() {
     paint(`${topBar(tr('Статистика'))}<div class="chips">${[['', tr('Всё время')], ...years.map(v => [v, v])].map(([k, t]) => `<button class="chip" data-year="${k}" aria-pressed="${y === k}">${t}</button>`).join('')}</div>${S().some(isTv) ? kinds(k) : ''}
     ${need > done ? `<p class="sub" role="status">${tr('Собираю данные:')} ${done} / ${need}</p>` : ''}
     ${A.length ? `<div class="stat">${tile(s.n, word(A), 265)}${tile(s.hours, tr('часов у экрана'), 185)}${tile(s.avg ? dec(s.avg.toFixed(1)) : '–', tr('средняя оценка'), 45)}${tile(s.fav, tr('любимых'), 335)}</div>
-    <button class="go wide" data-card ${work || need > done ? 'disabled' : ''}>${work ? tr('Рисую картинку…') : `${ic('image')} ${tr('Картинка с итогами для друзей')}`}</button>
+    <button class="go wide" data-card ${work || need > done ? 'disabled' : ''}>${work ? tr('Рисую картинку…') : `${ic('image')} ${tr('Карточка для сторис и друзей')}`}</button>
     ${bars(tr('Любимые жанры'), g, 265)}${bars(tr('Режиссёры'), mx(s.dir.slice(0, 5)), 25)}${bars(tr('Актёры'), mx(s.act.slice(0, 5)), 185)}${bars(tr('Годы выхода'), mx(s.dec.map(([k, n]) => [decade(k), n])), 150)}
     ${s.rated ? `<div class="sbox"><h3>${tr('Какие оценки ставлю')}</h3><div class="cols">${s.rates.map((n, i) => `<div><small>${n || ''}</small><i style="height:${70 * n / Q}px;--h:45"></i><span>${i + 1}</span></div>`).join('')}</div></div>` : ''}
     ${y ? `<div class="sbox"><h3>${tr('По месяцам')}</h3><div class="cols">${s.months.map((n, i) => `<div><small>${n || ''}</small><i style="height:${70 * n / M}px;--h:335"></i><span>${i + 1}</span></div>`).join('')}</div></div>` : `<p class="sub" style="margin-top:20px;font-size:14px">${tr('В итоги года попадает то, у чего указана дата просмотра. Её можно добавить в карточке.')}</p>`}${A.some(isTv) ? `<p class="sub" style="margin-top:12px;font-size:14px">${tr('Часы сериалов посчитаны примерно: по числу серий и их длине.')}</p>` : ''}`
@@ -441,14 +441,40 @@ function openStats() {
     if (d.year != null) { y = d.year; return L.draw(); } if (d.kd != null) { k = d.kd; return L.draw(); }
     if (!('card' in d) || work) return;
     work = true; L.redraw();
-    try { const A = pickL(), s = X.stats(A), gs = s.genres.find(([k]) => G[k]);
-      await api('export/card', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await X.card(A, s, { word: word(A), year: y, genre: gs && G[gs[0]], bot: '@' + info.bot }) }); toast(tr('Готово, смотри чат с ботом')); buzz('medium');
-    } catch (e) { if (e.message === 'closed') { toast(tr('Разреши боту писать тебе и повтори')); try { tg.requestWriteAccess(); } catch {} } else { console.error(e); toast(tr('Не отправилось, попробуй ещё раз')); } }
+    try { const A = pickL(), s = X.stats(A);
+      const b = await window.WMCard.draw(A, s, { word: word(A), year: y, G, bot: '@' + info.bot, back: async f => (await detail(f.id)).backdrop_path, hero: heroOf }); work = false; buzz('medium'); if (alive && layers[layers.length - 1] === L) { L.y = over.scrollTop; openCard(b); } return;
+    } catch (e) { console.error(e); toast(tr('Не получилось нарисовать, попробуй ещё раз')); }
     work = false; if (alive && layers[layers.length - 1] === L) L.redraw(); } };
   const on = () => alive && layers[layers.length - 1] === L;
   (async () => { const N = S().filter(f => !('m' in f)); need = N.length; if (need) L.redraw();
     for (let i = 0; i < N.length && alive; i += 16) { const part = N.slice(i, i + 16); let D = []; try { D = await some(part.map(f => detail(f.id))); } catch {}
       for (const m of D) if ((films.get(m.id) || {}).status === 'seen') put(films.get(m.id), extra(m)); done += part.length; if (on()) L.redraw(); } })();
+  open(L);
+}
+/* Вырезанный герой с плаката: картинка, null если не вышло, false если на сегодня хватит */
+async function heroOf(f, n) {
+  const r = await fetch(`${API}/api/hero/${f.id}/${n}`, { headers: { Authorization: 'tma ' + tg.initData } }); if (r.status === 429) return false; if (!r.ok) return null;
+  const u = URL.createObjectURL(await r.blob()), i = new Image(); try { return await new Promise((ok, no) => { i.onload = () => ok(i); i.onerror = no; i.src = u; }); } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
+}
+/* Готовая карточка: посмотреть и отправить. Наружу она уходит, только когда человек сам нажал кнопку */
+function openCard(blob) {
+  const src = URL.createObjectURL(blob), file = new File([blob], 'watchmood.jpg', { type: 'image/jpeg' }), v = x => { try { return !!tg.isVersionAtLeast && tg.isVersionAtLeast(x); } catch { return false; } }; let code = null, work = '', native = false;
+  try { native = !!navigator.canShare && navigator.canShare({ files: [file] }); } catch {}
+  const url = async (q = '.jpg') => `${API}/share/${code ||= (await api('export/share', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob })).code}${q}`;
+  const B = (k, i, t, c = 'sec') => `<button class="${c} wide" data-way="${k}" ${work ? 'disabled' : ''}>${work === k ? tr('Отправляю…') : `${ic(i)} ${t}`}</button>`;
+  const L = { draw() { paint(`${topBar(tr('Твоя карточка'))}<img class="mycard" src="${src}" alt="${tr('Мои киноитоги')}"><div class="ways">${tg.shareToStory && v('7.8') ? B('story', 'send', tr('В историю Telegram'), 'go') : ''}${B('apps', 'share', tr('Instagram и другие приложения'), tg.shareToStory && v('7.8') ? 'sec' : 'go')}${tg.downloadFile && v('8.0') ? B('save', 'image', tr('Сохранить на телефон')) : ''}${B('bot', 'bot', tr('Прислать в чат с ботом'))}</div><p class="sub" style="font-size:14px;margin-top:12px">${tr('Для Instagram выбери его в списке приложений, потом «Истории». Чтобы отправить карточку, я открываю её по секретной ссылке, через сутки она удалится.')}</p>`); },
+    close() { URL.revokeObjectURL(src); },
+    async click(b) { const k = b.dataset.way; if (!k || work) return;
+      if (k === 'apps' && native) { try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; native = false; } }
+      const show = w => { work = w; if (layers[layers.length - 1] === L) { const y = over.scrollTop; L.draw(); over.scrollTop = y; } }; show(k);
+      try {
+        if (k === 'bot') { await api('export/card', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); toast(tr('Готово, смотри чат с ботом')); }
+        else if (k === 'story') tg.shareToStory(await url(), { text: `${tr('Подбери фильм под своё настроение:')} ${link()}`.slice(0, 200), ...((tg.initDataUnsafe.user || {}).is_premium ? { widget_link: { url: link(), name: 'WatchMood' } } : {}) });
+        else if (k === 'save') tg.downloadFile({ url: await url('.jpg?dl=1'), file_name: 'watchmood.jpg' });
+        else { const u = await url(''); try { tg.openLink(u); } catch { window.open(u, '_blank'); } }
+        buzz('medium');
+      } catch (e) { if (e.message === 'closed') { toast(tr('Разреши боту писать тебе и повтори')); try { tg.requestWriteAccess(); } catch {} } else { console.error(e); toast(e.message === 'limit' ? tr('На сегодня хватит, попробуй завтра') : tr('Не отправилось, попробуй ещё раз')); } }
+      show(''); } };
   open(L);
 }
 const uzMemo = new Map();

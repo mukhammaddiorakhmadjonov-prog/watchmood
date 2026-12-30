@@ -44,7 +44,6 @@ function csv(all, o) {
   return '\ufeff' + [cols.map(c => c[0]).join(','), ...order(all).map(f => cols.map(c => q(c[1](f))).join(','))].join('\r\n');
 }
 /* PDF: страницы рисуются на холсте и складываются в файл как картинки, поэтому кириллица видна везде */
-const load = src => new Promise(ok => { if (!src) return ok(null); const i = new Image(); i.crossOrigin = 'anonymous'; const t = setTimeout(() => ok(null), 8000); i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); ok(null); }; i.src = src; });
 function wrap(c, s, w, max) {
   const out = [];
   for (const line of String(s).split('\n')) { let cur = ''; for (const word of line.split(/\s+/)) { const n = cur ? cur + ' ' + word : word; if (c.measureText(n).width > w && cur) { out.push(cur); cur = word; } else cur = n; } out.push(cur); }
@@ -62,7 +61,7 @@ async function pdf(all, o, onStep) {
   c.fillStyle = '#55555c'; c.font = '26px system-ui,sans-serif'; c.fillText(head(all, o), M, y); y += 62;
   let m = null;
   for (let i = 0; i < L.length; i += 8) {
-    const part = L.slice(i, i + 8), im = await Promise.all(part.map(f => load(f.p && 'https://image.tmdb.org/t/p/w185' + f.p)));
+    const part = L.slice(i, i + 8), im = await Promise.all(part.map(f => window.WMCard.load(f.p, 'w185')));
     for (let k = 0; k < part.length; k++) {
       const f = part[k], tx = M + 110, tw = W - tx - M - 90, lines = [];
       const add = (font, color, s, max, lh) => { c.font = font; wrap(c, s, tw, max).forEach(t => lines.push([font, color, t, lh])); };
@@ -104,21 +103,5 @@ function stats(L) {
   return { n: L.length, hours: Math.round(L.reduce((s, f) => s + (f.st ? (f.m || 0) * (f.en ? f.wn / f.en : Math.max(0, (f.sn || 1) - 1) / (f.s || 1)) : f.m || 0), 0) / 60), avg: r.length ? r.reduce((s, f) => s + f.rating, 0) / r.length : 0, rated: r.length, fav: L.filter(f => f.fav).length,
     genres: top(f => f.g), dir: more(top(f => f.d)), act: more(top(f => f.a)), dec: top(f => f.y ? [Math.floor(f.y / 10) * 10] : []).sort((a, b) => b[0] - a[0]), months, rates };
 }
-/* Картинка 1080×1350: числа, три лучших постера, жанр и режиссёр. Отзывов и комментариев на ней нет */
-async function card(L, s, o) {
-  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'), F = (w, z) => `${w} ${z}px Oswald,system-ui,sans-serif`;
-  c.fillStyle = '#0b0b0c'; c.fillRect(0, 0, W, H);
-  for (const [x, y, r, k] of [[1000, 80, 800, '#7a1f8f'], [0, 1300, 850, '#0d6a7a'], [0, 0, 650, '#b0101a']]) { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, k + 'cc'); g.addColorStop(1, k + '00'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
-  c.textBaseline = 'top'; c.fillStyle = '#fff'; c.font = F(600, 44); c.fillText('WATCH', 70, 64); const lw = c.measureText('WATCH').width; c.fillStyle = '#ff4b55'; c.fillText('MOOD', 70 + lw, 64);
-  const fit = (t, w, z, x, y) => { t = String(t); do c.font = F(600, z); while (c.measureText(t).width > w && (z -= 2) > 20); c.fillText(t, x, y); };
-  c.fillStyle = '#fff'; fit(o.year ? tr('Мои киноитоги') + ' ' + o.year : tr('Мои киноитоги'), W - 140, 84, 70, 140);
-  const nums = [[s.n, o.word], [s.hours, tr('часов у экрана')], ...(s.avg ? [[dec(s.avg.toFixed(1)), tr('средняя оценка')]] : [])];
-  nums.forEach(([v, t], i) => { const x = 70 + i * 320; c.fillStyle = '#ffffff1f'; c.beginPath(); c.roundRect(x, 280, 300, 190, 28); c.fill(); c.fillStyle = '#fff'; fit(v, 250, 92, x + 25, 296); c.fillStyle = '#e2e2ea'; fit(t, 250, 32, x + 25, 410); });
-  const best = [...L].filter(f => f.p).sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (b.added || 0) - (a.added || 0)).slice(0, 3), im = await Promise.all(best.map(f => load('https://image.tmdb.org/t/p/w342' + f.p)));
-  im.forEach((m, i) => { const x = 70 + i * 320; c.save(); c.beginPath(); c.roundRect(x, 510, 300, 450, 24); c.clip(); if (m) c.drawImage(m, x, 510, 300, 450); else { c.fillStyle = '#2b2b30'; c.fillRect(x, 510, 300, 450); c.fillStyle = '#fff'; c.font = F(500, 30); wrap(c, best[i].t, 260, 6).forEach((t, k) => c.fillText(t, x + 20, 530 + k * 40)); } c.restore(); });
-  let y = 1000; for (const [t, v] of [[tr('Любимый жанр'), o.genre], [tr('Чаще всего режиссёр'), (s.dir[0] || [])[0]]]) if (v) { c.fillStyle = '#d0d0d8'; c.font = F(400, 32); c.fillText(t, 70, y); c.fillStyle = '#fff'; fit(v[0].toUpperCase() + v.slice(1), W - 140, 58, 70, y + 40); y += 130; }
-  c.fillStyle = '#e2e2ea'; c.font = F(500, 34); c.fillText(o.bot, 70, H - 76);
-  return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(Error('card')), 'image/jpeg', .9));
-}
-window.WMExport = { stats, card, text, csv, pdf, month, group, state, order };
+window.WMExport = { stats, text, csv, pdf, month, group, state, order };
 })();

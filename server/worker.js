@@ -6,6 +6,7 @@ import { bump, EVENTS, report } from './stats.js';
 import { about, samples } from './translate.js';
 import { GUIDE, guide, guideChat, guideDemo } from './guide.js';
 import { NEWS, checkNews, sendNews, recent } from './news.js';
+import { ART, poster, hero, putShare, sweepShares, shared, heroDemo } from './art.js';
 import { social, SOCIAL, wipeSocial, sweep, openTo, newCode } from './social.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
@@ -28,7 +29,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS texts(film INTEGER, lang TEXT, text TEXT, auto INTEGER, at INTEGER, PRIMARY KEY(film, lang)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS counts(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day, k)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID`,
-  ...SOCIAL, ...NEWS, ...GUIDE
+  ...SOCIAL, ...NEWS, ...GUIDE, ...ART
 ];
 let ready = null;
 /* Эти колонки добавлены позже: в старой базе их ещё нет. Владелец: самый первый человек в базе, запоминается навсегда */
@@ -171,7 +172,7 @@ async function tick(env) {
   let left = 45 - (await sendAsks(env) || 0);
   if (left > 0) left -= await sendNews(env, Math.min(left, 20), tg);
   if (left > 0) await checkNews(env, left);
-  await sweep(env.DB);
+  await sweep(env.DB); await sweepShares(env.DB);
 }
 
 /* ── TMDB: только нужные адреса, ключ остаётся здесь ── */
@@ -201,7 +202,7 @@ async function api(req, env, u, path) {
   }
   if (path === 'me' && req.method === 'DELETE') {
     await wipeSocial(db, id);
-    await db.batch(['DELETE FROM notices WHERE user=?', 'DELETE FROM guide WHERE user=?', 'DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
+    await db.batch(['DELETE FROM notices WHERE user=?', 'DELETE FROM guide WHERE user=?', 'DELETE FROM shares WHERE user=?', 'DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
     return json({ ok: true });
   }
   if (path === 'sync' && req.method === 'POST') {
@@ -259,6 +260,8 @@ async function api(req, env, u, path) {
     }
     return json({ ok: true });
   }
+  const hr = /^hero\/(-?\d{1,9})\/([0-2])$/.exec(path); if (hr && req.method === 'GET') return hero(env, id, Number(hr[1]), Number(hr[2]));
+  if (path === 'export/share' && req.method === 'POST') { const r = await db.prepare('SELECT lang FROM users WHERE id=?').bind(id).first(), x = await putShare(env, req, id, r && r.lang); return json(x, x.error ? x.error === 'limit' ? 429 : 400 : 200); }
   if (path === 'export/card' && req.method === 'POST') {
     if (Number(req.headers.get('Content-Length')) > 5e6) return json({ error: 'bad' }, 400);
     const T = await userText(db, u), { code } = await db.prepare('SELECT code FROM users WHERE id=?').bind(id).first() || {}, f = new FormData();
@@ -295,7 +298,7 @@ async function healHook(env) {
 }
 
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
-async function setup(env, origin, uz, demo) {
+async function setup(env, origin, uz, demo, cut) {
   const L = [], ok = (n, v, h) => { L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`); return v; };
   /* Сбой одной проверки не роняет страницу; ключи из текста ошибки вырезаем */
   const hide = e => [env.BOT_TOKEN, env.TMDB_TOKEN].filter(Boolean).reduce((t, k) => t.split(k).join('***'), String(e && e.message || e)).replace(/\d{6,}:[\w-]{20,}|eyJ[\w.-]+/g, '***').slice(0, 200);
@@ -320,6 +323,7 @@ async function setup(env, origin, uz, demo) {
     for (const l of LANGS) await tg(env, 'setMyCommands', { commands: Object.entries(TEXT[l].cmd).map(([command, description]) => ({ command, description })), ...(l === 'ru' ? {} : { language_code: l }) });
   });
   if (uz) await step('Перевод', async () => { L.push(...await samples(env, now())); });
+  if (cut) await step('Герои', async () => { await schema(env.DB); L.push(...await heroDemo(env)); });
   if (demo) { await schema(env.DB); L.push(...await guideDemo(env)); }
   /* Подсказка при ошибке: какие имена видит сервер. Значения не показываем, а имя, похожее на сам ключ, скрываем */
   if (!env.BOT_TOKEN || !env.TMDB_TOKEN) L.push('', 'Сервер видит имена: ' + Object.keys(env).map(k => /^[A-Za-z_ ]{1,30}$/.test(k) ? `[${k}]` : '[скрыто: в имени лишние символы]').join(' '));
@@ -333,7 +337,7 @@ const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= 
 export default {
   async fetch(req, env0) {
     const env = clean(env0), url = new URL(req.url), origin = new URL(env.APP_URL).origin;
-    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'), url.searchParams.has('guide'));
+    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'), url.searchParams.has('guide'), url.searchParams.has('hero'));
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
       let up = {};
@@ -341,6 +345,8 @@ export default {
       catch (e) { console.error('bot', e); if (up.message && up.message.successful_payment) return new Response('retry', { status: 500 }); }   // платёж не теряем: Telegram пришлёт его ещё раз
       return new Response('ok');
     }
+    if (url.pathname.startsWith('/img/')) return poster(url.pathname);
+    if (url.pathname.startsWith('/share/')) { await schema(env.DB); return shared(env, url); }
     if (!url.pathname.startsWith('/api/')) return new Response('WatchMood');
     let res;
     if (req.method === 'OPTIONS') res = new Response(null, { status: 204 });

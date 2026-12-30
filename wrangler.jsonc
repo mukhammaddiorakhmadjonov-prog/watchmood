@@ -8,6 +8,8 @@
   "d1_databases": [{ "binding": "DB" }],
   // Нейросеть Cloudflare для узбекских описаний, бесплатный дневной запас
   "ai": { "binding": "AI" },
+  // Вырезает героев с плакатов для картинки с итогами, бесплатно до 5000 в месяц
+  "images": { "binding": "IMAGES" },
   "triggers": { "crons": ["*/10 * * * *"] },
   "vars": {
     "APP_URL": "https://mukhammaddiorakhmadjonov-prog.github.io/watchmood/?v=8",
