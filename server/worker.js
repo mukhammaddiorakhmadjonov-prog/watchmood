@@ -4,6 +4,7 @@
 import { LANGS, TEXT, langOf } from './texts.js';
 import { bump, EVENTS, report } from './stats.js';
 import { about, samples } from './translate.js';
+import { social, SOCIAL, wipeSocial, sweep, openTo, newCode } from './social.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
   const k = await crypto.subtle.importKey('raw', typeof key === 'string' ? enc.encode(key) : key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -24,7 +25,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS donations(id INTEGER PRIMARY KEY, charge TEXT UNIQUE, user INTEGER, amount INTEGER, at INTEGER, state TEXT)`,
   `CREATE TABLE IF NOT EXISTS texts(film INTEGER, lang TEXT, text TEXT, auto INTEGER, at INTEGER, PRIMARY KEY(film, lang)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS counts(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day, k)) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID`
+  `CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID`,
+  ...SOCIAL
 ];
 let ready = null;
 /* Эти колонки добавлены позже: в старой базе их ещё нет. Владелец: самый первый человек в базе, запоминается навсегда */
@@ -33,7 +35,6 @@ const upgrade = async db => {
   await db.prepare(`INSERT OR IGNORE INTO meta(k,v) SELECT 'owner',id FROM users WHERE created IS NOT NULL ORDER BY created LIMIT 1`).run();
 };
 const schema = db => ready ||= db.batch(SCHEMA.map(s => db.prepare(s))).then(() => upgrade(db)).catch(e => { ready = null; throw e; });
-const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 async function ensureUser(db, u, ref) {
   await db.prepare('INSERT INTO users(id,name,created,code,ref) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
     .bind(u.id, String(u.first_name || '').slice(0, 80), now(), newCode(), ref || null).run();
@@ -107,9 +108,13 @@ async function onUpdate(env, up) {
   if (m && m.chat.type === 'private' && /^\/paysupport\b/.test(m.text || '')) return paySupport(env, m.from);
   if (m && m.chat.type === 'private' && /^\/terms\b/.test(m.text || '')) return tg(env, 'sendMessage', { chat_id: m.chat.id, text: (await userText(db, m.from)).terms });
   if (m && m.chat.type === 'private') {
-    const ref = /^\/start ([a-z0-9]{8})$/.exec(m.text || '');
-    await ensureUser(db, m.from, ref && ref[1]);
+    const mv = /^\/start m-(n?)(\d{1,9})$/.exec(m.text || ''); if (mv) { await ensureUser(db, m.from); const T = await userText(db, m.from); return tg(env, 'sendMessage', { chat_id: m.chat.id, text: T.adviceOpen, reply_markup: openTo(env, T.openFilm, { m: (mv[1] ? '-' : '') + mv[2] }) }); }
+    const ref = /^\/start (?:([gf])-)?([a-z0-9]{8})$/.exec(m.text || ''), call = ref && ref[1];
+    /* Приглашение на общий вечер (g-…) или в друзья (f-…) */
+    const host = call ? await db.prepare(call === 'g' ? 'SELECT u.code,u.name FROM rooms r JOIN users u ON u.id=r.owner WHERE r.id=?' : 'SELECT u.code,u.name FROM invites i JOIN users u ON u.id=i.user WHERE i.code=?').bind(ref[2]).first() : null;
+    await ensureUser(db, m.from, call ? host && host.code : ref && ref[2]);
     const T = await userText(db, m.from);
+    if (call) return tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: !host ? T.oldLink : call === 'g' ? T.roomCall(esc(host.name)) : T.friendCall(esc(host.name)), reply_markup: host ? openTo(env, call === 'g' ? T.join : T.look, { [call]: ref[2] }) : openBtn(env, T.open) });
     await tg(env, 'sendMessage', { chat_id: m.chat.id, reply_markup: openBtn(env, T.open), text: /^\/start/.test(m.text || '') ? T.hi : T.live });
   }
   if (!q || !q.message) return;
@@ -181,6 +186,7 @@ async function api(req, env, u, path) {
       films: films.results.map(f => ({ id: f.film, status: f.status, ...JSON.parse(f.data) })), answers: asks.results.map(a => ({ film: a.film, kind: a.state, ...JSON.parse(a.payload) })) });
   }
   if (path === 'me' && req.method === 'DELETE') {
+    await wipeSocial(db, id);
     await db.batch(['DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
     return json({ ok: true });
   }
@@ -249,7 +255,7 @@ async function api(req, env, u, path) {
     const r = await tg(env, 'sendDocument', f);
     return r.ok ? json({ ok: true }) : json({ error: r.error_code === 403 ? 'closed' : 'telegram' }, 502);
   }
-  return json({ error: 'not found' }, 404);
+  return await social(req, env, u, path, { json, tg, bump }) || json({ error: 'not found' }, 404);
 }
 
 /* Связь бота с сервером. У нового адреса workers.dev Telegram иногда не находит IP, тогда подсказываем его сами */
@@ -331,5 +337,5 @@ export default {
     res.headers.set('Access-Control-Max-Age', '86400');
     return res;
   },
-  async scheduled(_, env, c) { const e = clean(env); c.waitUntil(healHook(e).catch(x => console.error('hook', x)).then(() => sendAsks(e))); }
+  async scheduled(_, env, c) { const e = clean(env); c.waitUntil(healHook(e).catch(x => console.error('hook', x)).then(() => sendAsks(e)).then(() => sweep(e.DB))); }
 };
