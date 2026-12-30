@@ -6,7 +6,7 @@ import { bump, EVENTS, report } from './stats.js';
 import { about, samples } from './translate.js';
 import { GUIDE, guide, guideChat, guideDemo } from './guide.js';
 import { NEWS, checkNews, sendNews, recent } from './news.js';
-import { ART, poster, hero, putShare, sweepShares, shared, heroDemo } from './art.js';
+import { ART, poster, hero, putShare, sweepShares, shared, heroDemo, heroShow } from './art.js';
 import { social, SOCIAL, wipeSocial, sweep, openTo, newCode } from './social.js';
 const enc = new TextEncoder();
 const hmac = async (key, text) => {
@@ -337,6 +337,7 @@ const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= 
 export default {
   async fetch(req, env0) {
     const env = clean(env0), url = new URL(req.url), origin = new URL(env.APP_URL).origin;
+    if (url.pathname === '/setup' && url.searchParams.get('hero')?.includes('.')) { await schema(env.DB); return await heroShow(env, url.searchParams.get('hero')) || new Response('404', { status: 404 }); }
     if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'), url.searchParams.has('guide'), url.searchParams.has('hero'));
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
