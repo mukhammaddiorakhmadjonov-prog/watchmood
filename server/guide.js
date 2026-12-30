@@ -39,7 +39,9 @@ async function parse(env, text, prev) {
     if (!env.AI || !await allow(env.DB, 'guide-all', PER_DAY)) return rules(text);
     const r = await env.AI.run(MODEL, { messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: (prev ? `Previous request: ${JSON.stringify(prev)}\n` : '') + `New message: ${text}` }], max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false } });
     const t = String(r.response ?? (((r.choices || [])[0] || {}).message || {}).content ?? ''), j = /\{[\s\S]*\}/.exec(typeof r.response === 'object' && r.response ? JSON.stringify(r.response) : t);
-    return tidy(JSON.parse(j[0])) || rules(text);
+    const q = tidy(JSON.parse(j[0])); if (!q) return rules(text);
+    if (!prev && !q.genres.length && !q.like) q.genres = rules(text).genres.filter(g => !q.without.includes(g));   // жанр, который нейросеть пропустила
+    return q;
   } catch (e) { console.error('киногид', String(e.message).slice(0, 120)); return rules(text); }
 }
 const near = (a, b, w) => { let s = 0, n = 0; a.forEach((x, i) => { s += w[i] * (x - b[i]) ** 2; n += w[i]; }); return 1 - Math.sqrt(s / (n || 1)) / 10; };
@@ -57,7 +59,7 @@ export async function find(env, q, lang, skip) {
   for (const t of types) {
     const tv = t === 'tv', p = tv ? 'tv' : 'movie', D = tv ? 'first_air_date' : 'primary_release_date', id = g => tv ? TV[GID[g]] || GID[g] : GID[g];
     if (ref && ref.tv === tv) for (const page of [1, 2]) jobs.push(get(`${p}/${ref.id}/recommendations`, { page }).then(r => add(r.results, tv, .12)));
-    const G = q.genres.length ? [...new Set(q.genres.map(id))] : ref ? (ref.m.genre_ids || (ref.m.genres || []).map(g => g.id)).slice(0, 2).map(g => tv ? TV[g] || g : g) : [], no = [...new Set([...q.without.map(id), ...(tv ? S.BAN : [])])];
+    const G = q.genres.length ? [...new Set(q.genres.map(id))] : ref ? (ref.m.genre_ids || (ref.m.genres || []).map(g => g.id)).slice(0, 2).map(g => tv ? TV[g] || g : g) : [], no = [...new Set([...q.without.map(id), ...(tv ? S.BAN : []), ...(tv && !q.genres.some(g => g === 'family' || g === 'animation') && !ref ? [10762] : [])])];
     const o = { ...(G.length ? { with_genres: G.join(ref || G.length > 2 ? '|' : ',') } : {}), ...(no.length ? { without_genres: no.join(',') } : {}), ...(q.from ? { [D + '.gte']: q.from + '-01-01' } : {}), ...(q.to ? { [D + '.lte']: q.to + '-12-31' } : {}), ...(q.country ? { with_origin_country: q.country } : {}), ...(q.max ? { 'with_runtime.lte': q.max } : {}), ...(who && !tv ? { with_people: who.id } : {}) };
     if (who && tv) { jobs.push(get(`person/${who.id}/tv_credits`).then(r => add((r.cast || []).filter(m => m.vote_count > 50), true, .1))); continue; }
     const v = q.country || who || q.from ? 80 : tv ? 300 : 800;
@@ -96,8 +98,8 @@ const DEMO = ['что-то как Интерстеллар, но легче', '�
 export async function guideDemo(env) {
   const L = [];
   for (const [i, text] of DEMO.entries()) {
-    const key = -100 - i, row = await env.DB.prepare(`SELECT text FROM texts WHERE film=? AND lang='guide1'`).bind(key).first(); let t = row && row.text;
-    if (!t) { const q = await parse(env, text, null), r = q.ok ? await find(env, q, 'ru', new Set()) : { list: [] }; t = JSON.stringify(q) + '\n  ' + (r.like ? `[${r.like}] ` : '') + r.list.map(f => `${f.t} (${f.y}, ${f.v.toFixed(1)})`).join('; '); await env.DB.prepare(`INSERT INTO texts(film,lang,text,auto,at) VALUES(?,'guide1',?,1,?) ON CONFLICT(film,lang) DO NOTHING`).bind(key, t, now()).run(); }
+    const key = -100 - i, row = await env.DB.prepare(`SELECT text FROM texts WHERE film=? AND lang='guide2'`).bind(key).first(); let t = row && row.text;
+    if (!t) { const q = await parse(env, text, null), r = q.ok ? await find(env, q, 'ru', new Set()) : { list: [] }; t = JSON.stringify(q) + '\n  ' + (r.like ? `[${r.like}] ` : '') + r.list.map(f => `${f.t} (${f.y}, ${f.v.toFixed(1)})`).join('; '); await env.DB.prepare(`INSERT INTO texts(film,lang,text,auto,at) VALUES(?,'guide2',?,1,?) ON CONFLICT(film,lang) DO NOTHING`).bind(key, t, now()).run(); }
     L.push('', '«' + text + '»', '  ' + t);
   }
   return L;
