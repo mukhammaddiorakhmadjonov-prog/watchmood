@@ -113,7 +113,7 @@ async function onUpdate(env, up) {
     const mv = /^\/start m-(n?)(\d{1,9})$/.exec(m.text || ''); if (mv) { await ensureUser(db, m.from); const T = await userText(db, m.from); return tg(env, 'sendMessage', { chat_id: m.chat.id, text: T.adviceOpen, reply_markup: openTo(env, T.openFilm, { m: (mv[1] ? '-' : '') + mv[2] }) }); }
     const ref = /^\/start (?:([gf])-)?([a-z0-9]{8})$/.exec(m.text || ''), call = ref && ref[1];
     /* Приглашение на общий вечер (g-…) или в друзья (f-…) */
-    const host = call ? await db.prepare(call === 'g' ? 'SELECT u.code,u.name FROM rooms r JOIN users u ON u.id=r.owner WHERE r.id=?' : 'SELECT u.code,u.name FROM invites i JOIN users u ON u.id=i.user WHERE i.code=?').bind(ref[2]).first() : null;
+    const host = call ? await db.prepare(call === 'g' ? 'SELECT u.code,u.name FROM rooms r JOIN users u ON u.id=r.owner WHERE r.id=? AND r.at>?' : 'SELECT u.code,u.name FROM invites i JOIN users u ON u.id=i.user WHERE i.code=? AND i.at>?').bind(ref[2], now() - (call === 'g' ? 1 : 7) * DAY).first() : null;
     await ensureUser(db, m.from, call ? host && host.code : ref && ref[2]);
     const T = await userText(db, m.from);
     if (call) return tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: !host ? T.oldLink : call === 'g' ? T.roomCall(esc(host.name)) : T.friendCall(esc(host.name)), reply_markup: host ? openTo(env, call === 'g' ? T.join : T.look, { [call]: ref[2] }) : openBtn(env, T.open) });
@@ -137,7 +137,8 @@ async function onUpdate(env, up) {
     }
     if (film < 0) {
       await db.prepare('UPDATE asks SET state=? WHERE user=? AND film=?').bind(val === 'go' ? 'hit' : 'no', user, film).run();
-      await putSeen(db, user, film, { st: val === 'go' ? 'now' : 'drop' }, JSON.parse(ask.payload).card);
+      const row = await db.prepare(`SELECT status,json_extract(data,'$.st') st FROM films WHERE user=? AND film=?`).bind(user, film).first(), over = val === 'go' && row && row.status === 'seen' && !row.st;   // уже досмотрел: обратно в «смотрю» не возвращаем
+      if (!over) await putSeen(db, user, film, { st: val === 'go' ? 'now' : 'drop' }, JSON.parse(ask.payload).card);
       return tg(env, 'editMessageText', { ...at, text: val === 'go' ? T.going(t) : T.dropped(t), parse_mode: 'HTML', reply_markup: openBtn(env, val === 'go' ? T.diary : T.other) });
     }
     await db.prepare('UPDATE asks SET state=? WHERE user=? AND film=?').bind(val, user, film).run();
@@ -145,7 +146,7 @@ async function onUpdate(env, up) {
     return tg(env, 'editMessageText', { ...at, text: T.saved(t), parse_mode: 'HTML', reply_markup: STARS(film) });
   }
   if (kind === 'r' && Number(val) >= 1 && Number(val) <= 10) {
-    await putSeen(db, user, film, { rating: Number(val) });
+    await putSeen(db, user, film, { rating: Number(val) }, { t: ask.title, added: Date.now() });
     return tg(env, 'editMessageText', { ...at, text: T.rated(t, Number(val)), parse_mode: 'HTML', reply_markup: openBtn(env, T.diary) });
   }
 }
@@ -200,7 +201,7 @@ async function api(req, env, u, path) {
   }
   if (path === 'me' && req.method === 'DELETE') {
     await wipeSocial(db, id);
-    await db.batch(['DELETE FROM notices WHERE user=?', 'DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
+    await db.batch(['DELETE FROM notices WHERE user=?', 'DELETE FROM guide WHERE user=?', 'DELETE FROM films WHERE user=?', 'DELETE FROM asks WHERE user=?', 'DELETE FROM users WHERE id=?'].map(s => db.prepare(s).bind(id)));
     return json({ ok: true });
   }
   if (path === 'sync' && req.method === 'POST') {
@@ -217,6 +218,8 @@ async function api(req, env, u, path) {
       const { id: film, status, ...data } = f, s = JSON.stringify(data);
       if (s.length > 12000) continue;
       q.push(db.prepare('INSERT INTO films(user,film,status,data,updated) VALUES(?,?,?,?,?) ON CONFLICT(user,film) DO UPDATE SET status=excluded.status,data=excluded.data,updated=excluded.updated').bind(id, film, status, s, now()));
+      /* Уже оценил, бросил или отмечает серии: спрашивать об этом в чате незачем */
+      if (status === 'seen' && (film > 0 ? data.rating : data.st === 'drop' || data.lw && (data.wn || !data.st))) q.push(db.prepare(`DELETE FROM asks WHERE user=? AND film=? AND state='wait'`).bind(id, film));
     }
     for (const f of (b.answered || []).slice(0, 60)) q.push(db.prepare(`UPDATE asks SET state='done',payload='{}' WHERE user=? AND film=? AND state IN ('hit','no','later')`).bind(id, Number(f)));
     if (q.length) await db.batch(q);

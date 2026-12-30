@@ -29,10 +29,10 @@ export function rules(text) {
   const s = text.toLowerCase(), q = /[«"“„']([^»"”“']{2,80})[»"”“']/.exec(text), like = q ? q[1] : (/(?:^|\s)(?:как|вроде|похоже на|типа|like)\s+([A-ZА-ЯЁ][^,.!?]{1,60})/.exec(text) || [])[1] || '';
   const genres = RULES.filter(([, r]) => r.test(s)).map(r => r[0]), m = {}, set = (r, o) => { if (r.test(s)) Object.assign(m, o); };
   set(/л[её]гк|легче|расслаб|yengil|light|easy/, { light: 1, complex: -1 }); set(/добр|тепл|тёпл|уютн|iliq|mehrli|warm|cozy/, { warmth: 1, light: 1 }); set(/умн|сложн|подумать|aqlli|smart|clever/, { complex: 1 }); set(/мрачн|mungli|dark/, { dark: 1 }); set(/грустн|поплакать|g.amgin|sad/, { light: -1, depth: 1 }); set(/динамич|драйв|tez|fast/, { energy: 1 }); set(/спокойн|sokin|calm/, { energy: -1, tension: -1 });
-  const d = /(?:^|\D)(19[2-9]0|20[0-3]0|[2-9]0)\s*-?\s*(?:х|ых|е|-?yillar|s\b)/.exec(s), y = d && (+d[1] < 100 ? 1900 + +d[1] : +d[1]), one = /(?:^|\D)((?:19|20)\d\d)(?:\D|$)/.exec(s);
-  const C = [[/коре[йя]|koreys|korea/, 'KR'], [/инди[йя]|hind|india|bollywood|болливуд/, 'IN'], [/турец|турци|turk/, 'TR'], [/француз|франц|fransuz|french/, 'FR'], [/япон|yapon|japan/, 'JP'], [/русск|росси|rus\b|russian/, 'RU'], [/узбек|o.zbek|uzbek/, 'UZ']].find(([r]) => r.test(s));
-  const o = tidy({ type: /сериал|serial|series|show\b/.test(s) ? 'tv' : /фильм|кино|film|movie/.test(s) ? 'film' : 'any', like, genres, mood: m, from: y || (one ? +one[1] : null), to: y ? y + 9 : one ? +one[1] : null, country: C ? C[1] : '' });
-  o.ok = !!(like || genres.length || Object.keys(m).length || o.from || o.country || /посмотр|фильм|сериал|кино|ko.r|film|serial|movie|watch|series/.test(s)); return o;
+  const d = /(?:^|\D)(19[2-9]0|20[0-3]0|[2-9]0)\s*-?\s*(?:х|ых|е|-?yillar|s\b)/.exec(s), y = d && (+d[1] < 100 ? 1900 + +d[1] : +d[1]), one = /(?:^|\D)((?:19|20)\d\d)(?:\D|$)/.exec(s), N = y || (one ? +one[1] : null), after = N && /(после|\bс|начиная с|after|since|from)\s+(19|20|[2-9]0)|(19|20)\d\d\D{0,12}(keyin|новее)/.test(s.replace(/(^|\s)с\s/g, ' после ')), before = N && /(^|\s)(до|раньше|before)\s+(19|20|[2-9]0)|(19|20)\d\d\D{0,12}(oldin|gacha)/.test(s);
+  const C = [[/коре[йя]|koreys|korea/, 'KR'], [/инди[йя]|\bhind|\bindia|bollywood|болливуд/, 'IN'], [/турец|турци|turk/, 'TR'], [/француз|франц|fransuz|french/, 'FR'], [/япон|yapon|japan/, 'JP'], [/русск|росси|rus\b|russian/, 'RU'], [/узбек|o.zbek|uzbek/, 'UZ']].find(([r]) => r.test(s));
+  const o = tidy({ type: /сериал|serial|series|show\b/.test(s) ? 'tv' : /фильм|кино|film|movie/.test(s) ? 'film' : 'any', like, genres, mood: m, from: before ? null : N, to: after ? null : before ? N - 1 : y ? y + 9 : N, country: C ? C[1] : '' });
+  o.ok = !!(like || genres.length || Object.keys(m).length || o.from || o.to || o.country || /посмотр|фильм|сериал|кино|ko.r|film|serial|movie|watch|series/.test(s)); return o;
 }
 async function parse(env, text, prev) {
   try {
@@ -58,7 +58,7 @@ export async function find(env, q, lang, skip) {
   const jobs = [];
   for (const t of types) {
     const tv = t === 'tv', p = tv ? 'tv' : 'movie', D = tv ? 'first_air_date' : 'primary_release_date', id = g => tv ? TV[GID[g]] || GID[g] : GID[g];
-    if (ref && ref.tv === tv) for (const page of [1, 2]) jobs.push(get(`${p}/${ref.id}/recommendations`, { page }).then(r => add(r.results, tv, .12)));
+    if (ref && ref.tv === tv && !q.country && !q.max && !who) for (const page of [1, 2]) jobs.push(get(`${p}/${ref.id}/recommendations`, { page }).then(r => add((r.results || []).filter(m => !q.genres.length || q.genres.some(g => (m.genre_ids || []).includes(id(g)))), tv, .12)));
     const G = q.genres.length ? [...new Set(q.genres.map(id))] : ref ? (ref.m.genre_ids || (ref.m.genres || []).map(g => g.id)).slice(0, 2).map(g => tv ? TV[g] || g : g) : [], no = [...new Set([...q.without.map(id), ...(tv ? S.BAN : []), ...(tv && !q.genres.some(g => g === 'family' || g === 'animation') && !ref ? [10762] : [])])];
     const o = { ...(G.length ? { with_genres: G.join(ref || G.length > 2 ? '|' : ',') } : {}), ...(no.length ? { without_genres: no.join(',') } : {}), ...(q.from ? { [D + '.gte']: q.from + '-01-01' } : {}), ...(q.to ? { [D + '.lte']: q.to + '-12-31' } : {}), ...(q.country ? { with_origin_country: q.country } : {}), ...(q.max ? { 'with_runtime.lte': q.max } : {}), ...(who && !tv ? { with_people: who.id } : {}) };
     if (who && tv) { jobs.push(get(`person/${who.id}/tv_credits`).then(r => add((r.cast || []).filter(m => m.vote_count > 50), true, .1))); continue; }

@@ -5,6 +5,8 @@ import { start, sign, sent, asked, TOKEN } from './mock.mjs';
 import { rules, tidy } from '../server/guide.js';
 let r = rules('что-то как «Интерстеллар», но легче'); assert.equal(r.like, 'Интерстеллар'); assert.deepEqual(r.mood, { light: 1, complex: -1 });
 r = rules('корейский триллер 90-х'); assert.equal(r.country, 'KR'); assert.deepEqual([r.from, r.to, r.genres], [1990, 1999, ['thriller']]);
+for (const [q, a, b] of [['триллер после 2015 года', 2015, null], ['драма до 2000 года', null, 1999], ['комедия с 2010', 2010, null], ['комедия 2015 года', 2015, 2015], ['2015 yildan keyin komediya', 2015, null], ['movies before 1990', null, 1989]]) { const x = rules(q); assert.deepEqual([x.from, x.to], [a, b], q); }
+assert.equal(rules('leave it behind, a drama').country, '');
 assert.equal(rules('привет').ok, false); assert.equal(rules('посоветуй сериал').type, 'tv'); assert.equal(rules('что-то как Матрица').like, 'Матрица');
 assert.deepEqual(tidy({ genres: ['comedy', 'DROP'], mood: { light: 5, evil: 1 }, from: 'x', country: 'korea', max: 9999 }), { ok: true, type: 'any', like: '', person: '', genres: ['comedy'], without: [], mood: { light: 1 }, from: null, to: null, country: '', max: null });
 const S = start(8713, 'http://localhost:8713'), U = { id: 1, first_name: 'А' }, hook = createHmac('sha256', TOKEN).update('webhook').digest('hex');

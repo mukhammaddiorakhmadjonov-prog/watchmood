@@ -103,7 +103,7 @@ export async function social(req, env, u, path, { json, tg, bump }) {
     const { results } = await db.prepare('SELECT f.code,u.name,f.at FROM friends f JOIN users u ON u.id=f.friend WHERE f.user=? ORDER BY f.at DESC').bind(id).all(); return json({ friends: results });
   }
   if (path === 'friends/invite' && P) {
-    const old = await db.prepare('SELECT code FROM invites WHERE user=? AND at>? ORDER BY at DESC').bind(id, now() - 5 * DAY).first(); if (old) return json(old);
+    const old = await db.prepare('SELECT code FROM invites WHERE user=? AND at>? ORDER BY at DESC').bind(id, now() - 5 * DAY).first(); if (old) { await db.prepare('UPDATE invites SET at=? WHERE code=?').bind(now(), old.code).run(); return json(old); }
     const code = newCode(); await db.prepare('INSERT INTO invites(code,user,at) VALUES(?,?,?)').bind(code, id, now()).run(); return json({ code });
   }
   const iv = /^invite\/([a-z0-9]{8})(\/accept)?$/.exec(path);
@@ -122,7 +122,7 @@ export async function social(req, env, u, path, { json, tg, bump }) {
   const fr = /^friends\/([a-z0-9]{8})(?:\/(send))?$/.exec(path);
   if (fr) {
     const f = await db.prepare('SELECT f.friend id,u.name FROM friends f JOIN users u ON u.id=f.friend WHERE f.user=? AND f.code=?').bind(id, fr[1]).first(); if (!f) return json({ error: 'gone' }, 404);
-    if (req.method === 'DELETE') { await db.prepare('DELETE FROM friends WHERE (user=? AND friend=?) OR (user=? AND friend=?)').bind(id, f.id, f.id, id).run(); return json({ ok: true }); }
+    if (req.method === 'DELETE') { await db.prepare('DELETE FROM friends WHERE (user=? AND friend=?) OR (user=? AND friend=?)').bind(id, f.id, f.id, id).run(); await db.prepare('DELETE FROM invites WHERE user=?').bind(id).run(); return json({ ok: true }); }   // иначе по старой ссылке можно вернуться без согласия
     if (fr[2] === 'send' && P) {
       const c = clean((await body()).card); if (!c || !c.t) return json({ error: 'bad' }, 400);
       if (!await allow(db, 'send' + id, 20)) return json({ error: 'limit' }, 429);

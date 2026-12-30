@@ -34,5 +34,8 @@ assert.equal((await api(C, `room/${r.id}/data`)).s, 403);
 assert.equal((await api(A, 'rooms')).rooms.length, 1);
 await S.cron();
 // удаление
+{ const { code: c0 } = await api(A, 'friends/invite', 'POST'), k = await api(C, `invite/${c0}/accept`, 'POST'), mine = (await api(A, 'friends')).friends.find(x => x.name === C.first_name).code; assert.ok(k.code);
+  S.env.DB.raw.exec('UPDATE invites SET at=at-4*86400'); await api(A, 'friends/invite', 'POST'); assert.ok(S.env.DB.raw.prepare('SELECT at FROM invites WHERE code=?').get(c0).at > Date.now() / 1000 - 60, 'неделя считается заново');
+  await api(A, 'friends/' + mine, 'DELETE'); assert.equal((await api(C, `invite/${c0}/accept`, 'POST')).s, 404, 'после удаления старая ссылка не работает'); }
 await api(B, 'me', 'DELETE'); assert.equal((await api(A, 'friends')).friends.length, 0); assert.equal((await api(A, 'room/' + r.id)).members.length, 1);
 console.log('Общий вечер и друзья: всё проверено'); process.exit(0);

@@ -10,6 +10,9 @@ await ask(-7); let q = await due(); assert.match(q.text, /Затянуло/); as
 await press('a:hit:-7'); assert.equal((await api('me')).films.find(f => f.id === -7).status, 'want', 'кнопка от фильма не подходит');
 await press('a:go:-7'); let m = await api('me'), f = m.films.find(f => f.id === -7); assert.equal(f.status, 'seen'); assert.equal(f.st, 'now'); assert.equal(f.date, undefined); assert.equal(m.answers[0].kind, 'hit'); assert.equal(m.films.find(f => f.id === 7).t, 'Фильм');
 await ask(-7); await due(); await press('a:drop:-7'); m = await api('me'); assert.equal(m.films.find(f => f.id === -7).st, 'drop'); assert.equal(m.answers[0].kind, 'no');
+// досмотренный сериал ответ «Смотрю дальше» обратно не открывает, а после отметок серий бот уже не спрашивает
+await api('sync', { films: [{ id: -7, status: 'seen', t: 'Сериал' }] }); await ask(-7); await due(); await press('a:go:-7'); assert.equal((await api('me')).films.find(f => f.id === -7).st, undefined);
+await ask(-7); await api('sync', { films: [{ id: -7, status: 'seen', t: 'Сериал', st: 'now', lw: 5, wn: 2 }] }); assert.equal(S.env.DB.raw.prepare("SELECT COUNT(*) n FROM asks WHERE film=-7 AND state='wait'").get().n, 0);
 const A = S.env.AI; await api('about/9'); await api('about/tv/9'); assert.equal(A.n, 2, 'описание фильма и сериала с одним номером разные'); await api('about/tv/9'); assert.equal(A.n, 2);
 for (const p of ['tmdb/discover/tv', 'tmdb/tv/5', 'tmdb/search/tv', 'tmdb/trending/tv/week']) assert.equal((await S.call('/api/' + p, { headers: H })).status, 200, p); assert.equal((await S.call('/api/tmdb/tv/5/account', { headers: H })).status, 404);
 const w = { window: {} }; w.globalThis = w; vm.runInNewContext(readFileSync(new URL('../docs/series.js', import.meta.url), 'utf8'), w); const T = w.WMSeries;
