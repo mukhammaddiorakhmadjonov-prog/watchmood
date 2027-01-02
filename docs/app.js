@@ -302,7 +302,7 @@ const FNS = () => [
     ['mark', tr('Хочу посмотреть'), tr('Ты сам решаешь, что смотреть первым, а что потом. Рядом советы: фильмы и сериалы с самыми высокими оценками зрителей.')],
     ['folder', tr('Мои списки'), tr('Создавай свои списки под любой случай, подбирай из них под настроение и отправляй друзьям.')],
     ['chart', tr('Статистика и обмен'), tr('Твои итоги в цифрах и на картинке. Дневник можно отправить друзьям. Отзывы и комментарии попадут в него, только если ты сам их включишь.')],
-    ['film', tr('Карточка фильма'), `${tr('Описание, актёры и кнопка «Смотреть», которая открывает поиск в браузере.')}${lang === 'en' ? '' : ' ' + tr('Там же есть совет, какую озвучку выбрать.')}`],
+    ['film', tr('Карточка фильма'), `${tr('Описание, хронология с приквелами и спин-оффами, актёры, съёмочная группа, похожие фильмы и кнопка «Смотреть», которая открывает поиск в браузере.')} ${tr('Нажми на актёра или режиссёра и увидишь всё, что он снял или где играл.')}${lang === 'en' ? '' : ' ' + tr('Там же есть совет, какую озвучку выбрать.')}`],
     ['msg', tr('Вопрос от бота'), tr('О выбранном фильме бот спросит на следующий день, о сериале через три дня. Твой ответ сделает следующие подборы точнее.')]]]];
 function openAbout() {
   open({ draw() { paint(`${topBar()}<div class="hero lit abt">${wall()}<h2>WatchMood</h2><p>${tr('Подбирает фильмы и сериалы под твой характер и настроение и помнит всё, что ты смотрел.')}</p>${known() ? '' : langs()}</div>
@@ -349,7 +349,7 @@ function drawResult() {
   <div class="foot" style="margin-top:12px">${quiz && P.length ? `<button class="go" data-do="five">${R.tv ? tr('Ещё 5 сериалов') : tr('Ещё 5 фильмов')}</button>` : ''}<button class="sec" data-do="newday">${ic('redo')} ${R.reuse ? tr('Ответить заново') : tr('Новый подбор')}</button></div>`;
 }
 const G = { 28: tr('боевик'), 12: tr('приключения'), 16: tr('мультфильм'), 35: tr('комедия'), 80: tr('криминал'), 99: tr('документальный'), 18: tr('драма'), 10751: tr('семейный'), 14: tr('фэнтези'), 36: tr('история'), 27: tr('ужасы'), 10402: tr('музыка'), 9648: tr('детектив'), 10749: tr('мелодрама'), 878: tr('фантастика'), 53: tr('триллер'), 10752: tr('военный'), 37: tr('вестерн') };
-let seg = 'seen', found = null, sq = '', st;
+let seg = 'seen', found = null, folk = [], sq = '', st;
 const TG = { 10759: tr('приключения'), 16: tr('мультфильм'), 35: tr('комедия'), 80: tr('криминал'), 99: tr('документальный'), 18: tr('драма'), 10751: tr('семейный'), 10762: tr('детский'), 9648: tr('детектив'), 10765: tr('фантастика'), 10766: tr('мыльная опера'), 10768: tr('военный'), 37: tr('вестерн') };
 const row = (f, r) => `<button class="row" data-open="${f.id}">${img(f.p, f.t, 'w92')}<span><b>${esc(f.t)}</b><small>${[f.o !== f.t && esc(f.o), f.y].filter(Boolean).join(', ')}${isTv(f) ? ` · ${ic('tv')} ${tr('сериал')}` : ''}${f.status === 'seen' && X.state(f) ? ', ' + X.state(f) : ''}${f.review ? ` · ${tr('есть отзыв')}` : ''}</small></span><span class="num">${r ?? f.rating ?? ''}</span></button>`;
 function drawMine() {
@@ -361,7 +361,7 @@ function drawMine() {
   else if (seg === 'fav') body = `<div class="grid4">${L.map(tile).join('')}</div>`;
   else { const M = []; for (const f of L) { const g = X.group(f); if (!M.length || M[M.length - 1][0] !== g) M.push([g, []]); M[M.length - 1][1].push(f); } body = M.map(([g, A]) => `<h3 class="month">${g}<small>${A.length}</small></h3><div class="grid4">${A.map(tile).join('')}</div>`).join(''); }
   main.innerHTML = `<h2>${tr('Моё кино')}</h2><p class="sub">${S.length ? pl(S.length, 'просмотр', 'просмотра', 'просмотров') : tr('Дневник пока пуст')}</p>
-  <label class="find">${ic('search')}<input id="find" type="search" placeholder="${tr('Найти фильм или сериал')}" value="${esc(sq)}" aria-label="${tr('Найти фильм или сериал')}"></label><div id="found"></div>
+  <label class="find">${ic('search')}<input id="find" type="search" placeholder="${tr('Фильм, сериал, актёр или режиссёр')}" value="${esc(sq)}" aria-label="${tr('Фильм, сериал, актёр или режиссёр')}"></label><div id="found"></div>
   ${S.length ? `<div class="quick">${quick('swipe', 'swipe', tr('Свайпы'))}${quick('stats', 'chart', tr('Статистика'))}${quick('export', 'share', tr('Поделиться'))}</div>` : `<button class="go wide" style="margin:14px 0" data-do="swipe">${ic('swipe')} ${tr('Пополнить свайпами')}</button>`}
   ${shelf()}${hubOf(TILES_TV())}<div class="duo"><button data-do="lists">${artBox(C.ALL[0])}<b>${tr('Подборки')}</b><small>${pl(C.ALL.length, 'список', 'списка', 'списков')}</small></button><button data-do="mylists"><span class="art" aria-hidden="true">${mineArt.length ? art3(mineArt) : ic('folder')}</span><b>${tr('Мои списки')}</b><small>${myLists().length ? pl(myLists().length, 'список', 'списка', 'списков') : tr('Создать')}</small></button></div>
   <div class="tiles">${[['seen', tr('Дневник'), S.length], ['want', tr('Хочу посмотреть'), N.length], ['fav', tr('Любимые'), F.length]].map(([k, t, n]) => `<button data-seg="${k}" aria-pressed="${seg === k}"><b>${n}</b><span>${t}</span></button>`).join('')}</div>${kinds()}
@@ -369,12 +369,14 @@ function drawMine() {
   ${body}${seg === 'want' ? recBox(kd) : ''}`;
   drawFound();
 }
-function drawFound() { const el = $('found'); if (el) el.innerHTML = !sq ? '' : found ? found.map(f => row(f, { seen: ic('check'), want: ic('plus') }[(films.get(f.id) || {}).status] || '')).join('') || `<p class="sub" style="padding:12px 0">${tr('Ничего не нашлось')}</p>` : `<p class="sub" style="padding:12px 0">${tr('Ищу…')}</p>`; }
+function drawFound() { const el = $('found'); if (el) el.innerHTML = !sq ? '' : found ? both2(found.map(f => row(f, { seen: ic('check'), want: ic('plus') }[(films.get(f.id) || {}).status] || '')).join('')) || `<p class="sub" style="padding:12px 0">${tr('Ничего не нашлось')}</p>` : `<p class="sub" style="padding:12px 0">${tr('Ищу…')}</p>`; }
+/* Если запрос похож на название, первыми идут фильмы, иначе люди */
+const both2 = html => { const A = folk.map(personRow).join(''), q = sq.toLowerCase(), t = (found || []).some(f => [f.t, f.o].some(x => String(x || '').toLowerCase().startsWith(q))); return !A ? html : t ? `${html}<h3 class="fnt">${tr('Люди')}</h3>${A}` : `${A}${html}`; };
 async function search(q, k) { try { const Q = { query: q, include_adult: false }, R = await some([...(k === 'tv' ? [] : [tm('search/movie', Q).then(r => r.results)]), ...(k === 'film' ? [] : [tm('search/tv', Q).then(r => r.results.map(T.norm))])]), r = []; for (let i = 0; i < 12; i++) for (const l of R) if (l[i] && r.length < 14) r.push(card(l[i])); return r; } catch { toast(tr('Поиск не ответил')); return []; } }
 document.addEventListener('input', e => {
   if (e.target.id !== 'find') return;
   sq = e.target.value.trim(); found = null; clearTimeout(st); drawFound();
-  if (sq) st = setTimeout(async () => { const q = sq, r = await search(q, kd); if (q === sq) { found = r; drawFound(); } }, 400);
+  if (sq) st = setTimeout(async () => { const q = sq, [r, w] = await Promise.all([search(q, kd), searchPeople(q)]); if (q === sq) { found = r; folk = w; drawFound(); } }, 400);
 });
 const KIND = [['Сангвиник', tr('бодрый, общительный, быстро отхожу')], ['Холерик', tr('энергичный, вспыльчивый, всё остро')], ['Флегматик', tr('спокойный, ровный, без спешки')], ['Меланхолик', tr('тихий, чувствительный, долго переживаю')]];
 const LOGO = '<svg viewBox="0 0 24 24" role="img" aria-label="TMDB"><path d="M6.62 12a2.291 2.291 0 0 1 2.292-2.295h-.013A2.291 2.291 0 0 1 11.189 12a2.291 2.291 0 0 1-2.29 2.291h.013A2.291 2.291 0 0 1 6.62 12zm10.72-4.062h4.266a2.291 2.291 0 0 0 2.29-2.291 2.291 2.291 0 0 0-2.29-2.296H17.34a2.291 2.291 0 0 0-2.291 2.296 2.291 2.291 0 0 0 2.29 2.29zM2.688 20.645h8.285a2.291 2.291 0 0 0 2.291-2.292 2.291 2.291 0 0 0-2.29-2.295H2.687a2.291 2.291 0 0 0-2.291 2.295 2.291 2.291 0 0 0 2.29 2.292zm10.881-6.354h.81l1.894-4.586H15.19l-1.154 3.008h-.013l-1.135-3.008h-1.154zm4.208 0h1.011V9.705h-1.011zm2.878 0h3.235v-.93h-2.223v-.933h1.99v-.934h-1.99v-.855h2.107v-.934h-3.112zM1.31 7.941h1.01V4.247h1.31v-.895H0v.895h1.31zm3.747 0h1.011V5.959h1.958v1.984h1.011v-4.59h-1.01v1.711H6.061V3.351H5.057zm5.348 0h3.242v-.933H11.41v-.934h1.99v-.933h-1.99v-.856h2.107v-.934h-3.112zM.162 14.296h1.005v-3.52h.013l1.167 3.52h.765l1.206-3.52h.013v3.52h1.011v-4.59H3.82L2.755 12.7h-.013L1.686 9.705H.156zm14.534 6.353h1.641a3.188 3.188 0 0 0 .98-.149 2.531 2.531 0 0 0 .824-.437 2.123 2.123 0 0 0 .567-.713 2.193 2.193 0 0 0 .223-.983 2.399 2.399 0 0 0-.218-1.07 1.958 1.958 0 0 0-.586-.716 2.405 2.405 0 0 0-.873-.392 4.349 4.349 0 0 0-1.046-.13h-1.519zm1.013-3.656h.596a2.26 2.26 0 0 1 .606.08 1.514 1.514 0 0 1 .503.244 1.167 1.167 0 0 1 .34.412 1.28 1.28 0 0 1 .13.587 1.546 1.546 0 0 1-.13.658 1.127 1.127 0 0 1-.347.433 1.41 1.41 0 0 1-.518.238 2.797 2.797 0 0 1-.649.07h-.538zm4.686 3.656h1.88a2.997 2.997 0 0 0 .613-.064 1.735 1.735 0 0 0 .554-.214 1.221 1.221 0 0 0 .402-.39 1.105 1.105 0 0 0 .155-.606 1.188 1.188 0 0 0-.071-.415 1.01 1.01 0 0 0-.204-.34 1.087 1.087 0 0 0-.317-.24 1.297 1.297 0 0 0-.413-.13v-.012a1.203 1.203 0 0 0 .575-.366.962.962 0 0 0 .216-.648 1.081 1.081 0 0 0-.149-.603 1.022 1.022 0 0 0-.389-.354 1.673 1.673 0 0 0-.54-.169 4.463 4.463 0 0 0-.6-.041h-1.712zm1.011-3.734h.687a1.4 1.4 0 0 1 .24.022.748.748 0 0 1 .22.075.432.432 0 0 1 .16.147.418.418 0 0 1 .061.236.47.47 0 0 1-.055.233.433.433 0 0 1-.146.156.62.62 0 0 1-.204.084 1.058 1.058 0 0 1-.23.026h-.745zm0 1.835h.765a1.96 1.96 0 0 1 .266.02 1.015 1.015 0 0 1 .26.07.519.519 0 0 1 .204.152.406.406 0 0 1 .08.26.481.481 0 0 1-.06.253.519.519 0 0 1-.16.168.62.62 0 0 1-.217.09 1.155 1.155 0 0 1-.237.027H21.4z"/></svg>';
@@ -631,12 +633,84 @@ function openPut(c) {
     click(b) { if ('newl' in b.dataset) return L.make(); const l = b.dataset.inl && myList(b.dataset.inl); if (l) { inList(l, c, !l.f.some(x => x.id === c.id)); const y = over.scrollTop; L.draw(); over.scrollTop = y; } } };
   open(L);
 }
+/* ───────── Хронология, люди и похожее в карточке ─────────
+   Части одной серии берём из TMDB, приквелы и спин-оффы из saga.js. Найденное запоминаем на месяц, чтобы не искать заново */
+const SG = window.WMSaga, ymd = m => m.release_date || '', nm = o => lang === 'en' ? o.en : o.ru;
+const BR = { pre: tr('Приквел'), spin: tr('Спин-офф'), next: tr('Продолжение'), re: tr('Перезапуск') };
+async function sagaOf(f) {
+  const S = SG.find(f.o, f.y, isTv(f)); if (!S) return null;
+  const key = `saga.${TL}.${SG.key(S.name.en)}`, old = ls.get(key), box = old && Date.now() - old.at < 30 * 864e5 ? old : { at: Date.now(), m: {} }; let miss = false;
+  const get = async i => { const k = i.k + i.y + (i.tv ? 't' : ''); if (box.m[k] !== undefined) return box.m[k];
+    const ask = async y => { const r = await tm(i.tv ? 'search/tv' : 'search/movie', { query: i.t, include_adult: false, ...(y ? { [i.tv ? 'first_air_date_year' : 'primary_release_year']: i.y } : {}) }); return SG.choose(i, (r.results || []).map(m => i.tv ? T.norm(m) : m)); };
+    try { const m = await ask(true) || await ask(false); return box.m[k] = m ? { ...card(m), d: ymd(m) } : 0; } catch { miss = true; return 0; } };
+  const parts = (await Promise.all(S.parts.map(async p => ({ kind: p.kind, name: nm(p.name), items: (await Promise.all(p.items.map(get))).filter(Boolean) })))).filter(p => p.items.length);
+  if (!miss) ls.set(key, box); return { name: nm(S.name), parts };
+}
+async function treeOf(f, D) {
+  const C0 = D.belongs_to_collection, [S, c] = await Promise.all([sagaOf(f), C0 ? tm('collection/' + C0.id).catch(() => null) : null]);
+  const L = ((c || {}).parts || []).filter(m => !m.adult && (m.poster_path || ymd(m))).sort((a, b) => (ymd(a) || '9').localeCompare(ymd(b) || '9')).map(m => ({ ...card(m), d: ymd(m) }));
+  if (S) { const has = id => S.parts.some(p => p.items.some(x => x.id === id)), own = S.parts.find(p => p.items.some(x => x.id === f.id)); if (!own) return L.length > 1 ? { name: window.WMSwipe.title(c.name), parts: [{ kind: 'main', items: L }] } : null; own.items.push(...L.filter(x => !has(x.id))); return S; }
+  if (L.length < 2) return null;
+  /* Метки «приквел» и «спин-офф» есть в ключевых словах самих фильмов */
+  if (L.length <= 14) await Promise.all(L.map(async x => { try { const w = ((await detail(x.id)).keywords.keywords || []).map(k => k.name.toLowerCase()); x.tag = w.includes('prequel') ? BR.pre : w.some(k => /^spin.?off$/.test(k)) ? BR.spin : ''; } catch {} }));
+  return { name: window.WMSwipe.title(c.name), parts: [{ kind: 'main', items: L }] };
+}
+const JOBS = [[/^Director$/, tr('Режиссёр')], [/^(Screenplay|Writer|Teleplay)$/, tr('Сценарий')], [/^(Novel|Book|Comic Book|Characters|Short Story)$/, tr('Автор первоисточника')], [/^Director of Photography$/, tr('Оператор')], [/^Original Music Composer$/, tr('Композитор')], [/^(Producer|Executive Producer)$/, tr('Продюсер')], [/^Editor$/, tr('Монтаж')], [/^Production Design$/, tr('Художник')]];
+const crewOf = D => { const A = [...((D.created_by || []).map(c => ({ ...c, t: tr('Создатель') })))]; for (const [re, t] of JOBS) { const L = D.credits.crew.filter(c => re.test(c.job)).filter((c, i, B) => B.findIndex(x => x.id === c.id) === i).slice(0, t === tr('Режиссёр') ? 4 : 2); A.push(...L.map(c => ({ ...c, t }))); } const M = new Map(); for (const c of A) if (c.id) M.has(c.id) ? M.get(c.id).t.includes(c.t) || M.get(c.id).t.push(c.t) : M.set(c.id, { ...c, t: [c.t] }); return [...M.values()]; };
+const face3 = (c, t) => `<button class="pf" data-who="${c.id}">${img(c.profile_path, c.name, 'w185')}<b>${esc(c.name)}</b><small>${esc(t)}</small></button>`;
+const got = f => { const x = films.get(f.id) || {}; return x.status === 'seen' ? `<i class="ok">${x.rating || ic('check')}</i>` : x.status === 'want' ? `<i>${ic('mark')}</i>` : ''; };
+const poster2 = (f, t) => `<button class="pt" data-open="${f.id}" aria-label="${esc(f.t)}"><span>${img(f.p, f.t, 'w185')}${got(f)}</span><b>${esc(f.t)}</b><small>${t}</small></button>`;
+const regionName = (c, n) => { try { return new Intl.DisplayNames([lang === 'uz' ? 'ru' : lang], { type: 'region' }).of(c) || n; } catch { return n; } };
+function extras(id, redraw) {
+  let tree, recs2, all = false, sure = false; const items = () => tree ? tree.parts.flatMap(p => p.items) : [];
+  const node = (x, cur, tag) => `<button class="nd${x.id === cur ? ' cur' : ''}" ${x.id === cur ? 'aria-current="true" disabled' : `data-open="${x.id}"`}>${img(x.p, x.t, 'w92')}<span><b>${esc(x.t)}</b><small>${[x.y || tr('дата неизвестна'), isTv(x) && tr('сериал'), x.d && x.d > today() && tr('ещё не вышел'), x.id === cur ? `<em>${tr('ты здесь')}</em>` : tag && `<em>${tag}</em>`].filter(Boolean).join(' · ')}</small></span>${got(x)}</button>`;
+  const treeBox = () => { if (!tree) return ''; const A = items(), at = A.findIndex(x => x.id === id), n = A.length, seen = A.filter(x => (films.get(x.id) || {}).status === 'seen').length, short = !all && n > 12, free = A.filter(x => !films.has(x.id)).length; let i = -1;
+    return `<section class="xs" id="x-tree"><h3>${tr('Хронология')}</h3><p class="sub">${esc(tree.name)}</p><div class="pgb" style="margin-top:8px">${bar(seen, n)}<small>${tr('Посмотрено')} ${seen} ${tr('из')} ${n}</small></div><div class="tree">${tree.parts.map(p => { const main = p.kind === 'main', rows = p.items.map(x => { i++; if (short && Math.abs(i - at) > 4) return ''; return node(x, id, x.tag || (main && A.length > 1 ? p.items[p.items.indexOf(x) + 1]?.id === id ? tr('предыдущая часть') : p.items[p.items.indexOf(x) - 1]?.id === id ? tr('следующая часть') : '' : '')); }).join(''); return rows ? `<div class="br k-${p.kind}">${main ? tree.parts.length > 1 ? `<p class="brh">${esc(p.name)}</p>` : '' : `<p class="brh"><em>${BR[p.kind]}</em> ${esc(p.name)}</p>`}${rows}</div>` : ''; }).join('')}</div>${short ? `<button class="sec wide" data-x="all">${tr('Показать всю цепочку')} (${n})</button>` : ''}${free > 1 ? `<button class="sec wide" style="margin-top:8px" data-x="want">${ic('mark')} ${sure ? tr('Точно добавить столько сразу?') : tr('Добавить остальные в «Хочу посмотреть»')} (${free})</button>` : ''}</section>`; };
+  const facts = D => { const mo = v => v >= 1e9 ? `$${dec((v / 1e9).toFixed(1))} ${tr('млрд')}` : `$${Math.round(v / 1e6)} ${tr('млн')}`; return [D.tagline && [tr('Слоган'), `«${esc(D.tagline)}»`], (D.production_countries || []).length && [tr('Страна'), D.production_countries.slice(0, 3).map(c => esc(regionName(c.iso_3166_1, c.name))).join(', ')], (D.networks || []).length && [tr('Канал'), D.networks.slice(0, 2).map(c => esc(c.name)).join(', ')], (D.production_companies || []).length && [tr('Студия'), D.production_companies.slice(0, 3).map(c => esc(c.name)).join(', ')], D.budget >= 1e6 && [tr('Бюджет'), mo(D.budget)], D.revenue >= 1e6 && [tr('Сборы в мире'), mo(D.revenue)]].filter(Boolean); };
+  return {
+    find: i => [...items(), ...(recs2 || [])].find(x => x.id === i),
+    jump: D => { const A = [tree && ['tree', tr('Хронология')], D && D.credits.cast.length && ['cast', tr('Актёры')], D && crewOf(D).length && ['crew', tr('Съёмочная группа')], recs2 && recs2.length && ['rec', tr('Похожие')]].filter(Boolean); return A.length ? `<div class="chips jmp">${A.map(([k, t]) => `<button class="chip" data-x="${k}">${t}</button>`).join('')}</div>` : ''; },
+    html: (f, D) => { const C1 = D.credits.cast.slice(0, 20), W1 = crewOf(D), F1 = facts(D), R1 = (recs2 || []).filter(x => !items().some(y => y.id === x.id));
+      return `${treeBox()}${C1.length ? `<section class="xs" id="x-cast"><h3>${tr('Актёры')}</h3><div class="hs">${C1.map(c => face3(c, c.character || '')).join('')}</div></section>` : ''}${W1.length ? `<section class="xs" id="x-crew"><h3>${tr('Съёмочная группа')}</h3><div class="hs">${W1.map(c => face3(c, c.t.join(', '))).join('')}</div></section>` : ''}${F1.length ? `<section class="xs"><h3>${tr('О производстве')}</h3><dl class="fx">${F1.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>` : ''}${R1.length ? `<section class="xs" id="x-rec"><h3>${tr('Похожие')}</h3><div class="hs">${R1.map(x => poster2(x, [x.y, x.v && '★\u00a0' + dec(x.v.toFixed(1))].filter(Boolean).join(' · '))).join('')}</div></section>` : ''}`; },
+    click: k => { if (k === 'all') { all = true; return redraw(); } if (k === 'want') { const A = items().filter(x => !films.has(x.id)); if (A.length > 12 && !sure) { sure = true; return redraw(); } for (const { d, tag, ...c } of A) put(c, { status: 'want', added: Date.now() }); buzz(); toast(`${tr('Добавил в «Хочу посмотреть»')}: ${A.length}`); return redraw(); } const el = $('x-' + k); if (el) over.scrollTo({ top: over.scrollTop + el.getBoundingClientRect().top - 90, behavior: 'smooth' }); },
+    load: (f, D) => { treeOf(f, D).then(t => { tree = t; if (t) redraw(); }).catch(() => {});
+      tm(`${isTv(f) ? 'tv' : 'movie'}/${Math.abs(id)}/recommendations`).then(r => { recs2 = (r.results || []).map(m => isTv(f) ? T.norm(m) : m).filter(m => m.poster_path && !m.adult && !m.ban).slice(0, 15).map(m => ({ ...card(m), v: m.vote_average })); redraw(); }).catch(() => {}); }
+  };
+}
+/* ───────── Страница актёра, режиссёра и других ───────── */
+const ROLE = { cast: tr('Актёр'), dir: tr('Режиссёр'), wri: tr('Сценарист'), cre: tr('Создатель'), pro: tr('Продюсер'), mus: tr('Композитор'), cam: tr('Оператор') }, DEP = { Acting: 'cast', Directing: 'dir', Writing: 'wri', Production: 'pro', Sound: 'mus', Camera: 'cam', Creator: 'cre' };
+const roleOf = j => /^Director$/.test(j) ? 'dir' : /^(Screenplay|Writer|Story|Teleplay|Novel)$/.test(j) ? 'wri' : j === 'Creator' ? 'cre' : /^(Producer|Executive Producer)$/.test(j) ? 'pro' : j === 'Original Music Composer' ? 'mus' : j === 'Director of Photography' ? 'cam' : '';
+function works(P) {
+  const R = {}, add = (r, m) => { if (!r || m.adult || !m.poster_path) return; const x = m.media_type === 'tv' ? T.norm(m) : m; if (x.ban || r === 'cast' && /^(self|himself|herself|сам[аи]?)\b/i.test(m.character || '')) return; const A = R[r] ||= []; if (!A.some(y => y.id === x.id)) A.push({ ...card(x), d: ymd(x), n: m.vote_count || 0, v: m.vote_average, ch: r === 'cast' ? m.character : '' }); };
+  const C = P.combined_credits || {}; for (const m of C.cast || []) add('cast', m); for (const m of C.crew || []) add(roleOf(m.job), m); return R;
+}
+function openPerson(id) {
+  let P = null, R = {}, role = '', k = '', by = 'top', n = 24, bad = false, full = false; const on = () => layers[layers.length - 1] === L;
+  const L = { find: i => Object.values(R).flat().find(f => f.id === i), draw() {
+    if (!P) return paint(`${topBar('')}<p class="sub">${bad ? `${tr('Нет связи')}. <button class="txt" data-re5>${tr('Повторить')}</button>` : tr('Загружаю…')}</p>`);
+    const A0 = R[role] || [], A = A0.filter(f => !k || (k === 'tv') === isTv(f)).sort((a, b) => by === 'top' ? b.n - a.n : (b.d || '9').localeCompare(a.d || '9')), all = [...new Map(Object.values(R).flat().map(f => [f.id, f])).values()], seen = all.filter(f => (films.get(f.id) || {}).status === 'seen').length, both = A0.some(isTv) && A0.some(f => !isTv(f));
+    const age = P.birthday ? Math.floor(((P.deathday ? +new Date(P.deathday) : Date.now()) - +new Date(P.birthday)) / 31556952e3) : 0, bio = P.biography || '';
+    paint(`${topBar('')}<div class="fh prs">${img(P.profile_path, P.name)}<div><h2 style="font-size:25px">${esc(P.name)}</h2><p class="sub">${Object.keys(ROLE).filter(r => R[r]).sort((a, b) => (b === DEP[P.known_for_department]) - (a === DEP[P.known_for_department]) || R[b].length - R[a].length).slice(0, 3).map(r => ROLE[r]).join(', ')}</p><p class="sub">${[P.birthday && `${day2(P.birthday)}${P.deathday ? ` – ${day2(P.deathday)}` : ''}`, age && `${tr('возраст')} ${age}`].filter(Boolean).join(', ')}</p><p class="sub">${esc(P.place_of_birth || '')}</p></div></div>
+    ${all.length ? `<div class="pgb" style="margin-top:16px">${bar(seen, all.length)}<small>${tr('Посмотрено')} ${seen} ${tr('из')} ${all.length}</small></div>` : ''}
+    ${bio ? `<p style="margin-top:12px">${esc(full || bio.length < 320 ? bio : bio.slice(0, 280).replace(/\s+\S*$/, '') + '…')}</p>${!full && bio.length >= 320 ? `<button class="txt" data-bio>${tr('Читать дальше')}</button>` : ''}` : ''}
+    ${Object.keys(R).length > 1 ? `<div class="chips" style="margin-top:16px">${Object.keys(ROLE).filter(r => R[r]).map(r => `<button class="chip" data-role="${r}" aria-pressed="${r === role}">${ROLE[r]} <small>${R[r].length}</small></button>`).join('')}</div>` : ''}
+    <div class="chips">${[['top', tr('Известные')], ['new', tr('По дате')]].map(([x, t]) => `<button class="chip" data-by="${x}" aria-pressed="${by === x}">${t}</button>`).join('')}${both ? [['film', tr('Фильмы')], ['tv', tr('Сериалы')]].map(([x, t]) => `<button class="chip" data-k2="${x}" aria-pressed="${k === x}">${ic(x)} ${t}</button>`).join('') : ''}</div>
+    <div class="pts">${A.slice(0, n).map(f => poster2(f, [f.y, esc(f.ch || '')].filter(Boolean).join(' · '))).join('') || `<p class="sub">${tr('Здесь пока пусто.')}</p>`}</div>${A.length > n ? `<button class="sec wide" style="margin-top:14px" data-more>${tr('Показать ещё')}</button>` : ''}`);
+  }, keepY() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
+  click(b) { const d = b.dataset; if ('re5' in d) { bad = false; L.draw(); return load(); } if ('bio' in d) full = true; else if (d.role) { role = d.role; k = ''; n = 24; } else if (d.by) { by = d.by; n = 24; } else if (d.k2) { k = k === d.k2 ? '' : d.k2; n = 24; } else if ('more' in d) n += 24; else return; L.keepY(); } };
+  async function load() { try { P = await tm('person/' + id, { append_to_response: 'combined_credits' }); R = works(P); const m = DEP[P.known_for_department]; role = R[m] ? m : Object.keys(R).sort((a, b) => R[b].length - R[a].length)[0] || ''; } catch { bad = true; } if (on()) { L.draw(); over.scrollTop = 0; } }
+  open(L); load();
+}
+/* Люди в поиске */
+async function searchPeople(q) { try { const r = await tm('search/person', { query: q, include_adult: false }); return (r.results || []).filter(p => !p.adult && (p.profile_path || p.popularity > 1)).slice(0, 4); } catch { return []; } }
+const personRow = p => `<button class="row pr" data-who="${p.id}">${img(p.profile_path, p.name, 'w185')}<span><b>${esc(p.name)}</b><small>${[ROLE[DEP[p.known_for_department]], (p.known_for || []).map(m => m.title || m.name).filter(Boolean).slice(0, 2).map(esc).join(', ')].filter(Boolean).join(' · ')}</small></span><span class="num"></span></button>`;
 /* ───────── Карточка фильма или сериала ───────── */
 function openFilm(base) {
   let D = null, bad = false, uz = lang === 'uz' ? null : 0; const cur = () => films.get(base.id) || { ...base, status: undefined };
-  const L = { draw() {
+  const more2 = extras(base.id, () => fresh());
+  const L = { find: i => more2.find(i), draw() {
     const f = cur(), S = f.status === 'seen';
-    const bd = D && D.backdrop_path; paint(`${topBar('')}<div class="bd${bd ? '' : ' soft'}" aria-hidden="true">${bd || f.p ? img(bd || f.p, '', bd ? 'w780' : 'w342') : ''}</div><div class="fh">${img(f.p, f.t)}<div><h2 style="font-size:25px">${esc(f.t)}</h2><p class="sub">${f.o !== f.t ? esc(f.o) : ''}</p><p class="sub">${[f.y, D && (isTv(f) ? about(T.info(D)) : D.runtime && D.runtime + ` ${tr('мин')}`), D && D.vote_average && '★\u00a0' + dec(D.vote_average.toFixed(1))].filter(Boolean).join(' · ')}</p><p class="sub">${(f.g || []).map(g => G[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>
+    const bd = D && D.backdrop_path; paint(`${topBar('')}<div class="bd${bd ? '' : ' soft'}" aria-hidden="true">${bd || f.p ? img(bd || f.p, '', bd ? 'w780' : 'w342') : ''}</div><div class="fh">${img(f.p, f.t)}<div><h2 style="font-size:25px">${esc(f.t)}</h2><p class="sub">${f.o !== f.t ? esc(f.o) : ''}</p><p class="sub">${[f.y, D && (isTv(f) ? about(T.info(D)) : D.runtime && D.runtime + ` ${tr('мин')}`), D && D.vote_average && '★\u00a0' + dec(D.vote_average.toFixed(1))].filter(Boolean).join(' · ')}</p><p class="sub">${(f.g || []).map(g => G[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>${more2.jump(D)}
     <button class="go wide" style="margin-top:16px" data-find="${esc(watchQ(f))}">${ic('play')} ${tr('Смотреть')}</button><p class="sub" style="font-size:14px;margin-top:6px">${tr('Откроется поиск в браузере.')}</p>
     ${isTv(f) && S ? `<label>${tr('Как идёт')}</label><div class="chips three">${[['now', `${ic('play')} ${tr('Смотрю')}`], ['', `${ic('check')} ${tr('Досмотрел')}`], ['drop', `${ic('x')} ${tr('Бросил')}`]].map(([k, t]) => `<button class="chip" data-prog="${k}" aria-pressed="${(f.st || '') === k}">${t}</button>`).join('')}</div>
 ` : ''}${isTv(f) && D ? track(f, D) : ''}
@@ -647,12 +721,13 @@ function openFilm(base) {
     <label>${isTv(f) ? tr('Отзыв о сериале') : tr('Отзыв о фильме')}<textarea id="freview" maxlength="2000" placeholder="${tr('Например: финал слабый, музыка супер')}">${esc(f.review || '')}</textarea></label>
     <label>${tr('Комментарий для себя')}<textarea id="fnote" maxlength="1000" placeholder="${tr('Например: смотрели с братом на даче')}">${esc(f.note || '')}</textarea></label>
     <button class="tog" data-re aria-pressed="${!!f.re}" style="margin-top:10px">${tr('Смотрел не один раз')}</button><p class="sub" style="margin-top:12px;font-size:14px">${tr('Сохраняется само. Отзыв и комментарий видишь только ты.')}</p><button class="sec bad" data-st="">${tr('Убрать из дневника')}</button>` : ''}
-    ${D ? `${D.overview ? uz === null ? `<p class="sub" style="margin-top:18px">${tr('Перевожу описание…')}</p>` : `<p style="margin-top:18px">${esc(uz && uz.text || D.overview)}</p>${uz && uz.auto ? `<p class="sub" style="font-size:14px">${tr('Автоматический перевод')}</p>` : ''}` : ''}<p class="sub" style="margin-top:12px">${[(D.credits.crew.find(c => c.job === 'Director') || {}).name && `${tr('Режиссёр:')} ` + esc(D.credits.crew.find(c => c.job === 'Director').name), isTv(f) && (D.created_by || []).length && `${tr('Создатели:')} ` + D.created_by.slice(0, 3).map(c => esc(c.name)).join(', '), D.credits.cast.length && `${tr('В ролях:')} ` + D.credits.cast.slice(0, 5).map(c => esc(c.name)).join(', ')].filter(Boolean).join('<br>')}</p>${dubBox(f, D)}` : `<p class="sub" style="margin-top:18px">${bad ? tr('Описание не загрузилось') : tr('Загружаю описание…')}</p>`}`);
+    ${D ? `${D.overview ? uz === null ? `<p class="sub" style="margin-top:18px">${tr('Перевожу описание…')}</p>` : `<p style="margin-top:18px">${esc(uz && uz.text || D.overview)}</p>${uz && uz.auto ? `<p class="sub" style="font-size:14px">${tr('Автоматический перевод')}</p>` : ''}` : ''}${more2.html(f, D)}${dubBox(f, D)}` : `<p class="sub" style="margin-top:18px">${bad ? tr('Описание не загрузилось') : tr('Загружаю описание…')}</p>`}`);
   }, keep() { const f = films.get(base.id); if (!f || f.status !== 'seen') return; const v = { date: $('fdate').value, with: $('fwith').value.trim(), review: $('freview').value.trim(), note: $('fnote').value.trim() }; if (Object.keys(v).some(k => (f[k] || '') !== v[k])) setFilm(f, v); },
-  redraw() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
+  redraw() { const y = over.scrollTop, hs = [...over.querySelectorAll('.xs[id]')].map(e => [e.id, (e.querySelector('.hs') || {}).scrollLeft]); L.draw(); over.scrollTop = y; for (const [i, x] of hs) { const e = x && $(i); if (e) e.querySelector('.hs').scrollLeft = x; } },
   close() { if ($('fdate')) L.keep(); },
   click(b) { const d = b.dataset, f = cur();
     if (d.find) return web(d.find);
+    if (d.x) return more2.click(d.x);
     if ($('fdate')) L.keep(); const g = cur();
     if ('eps' in d) { L.y = over.scrollTop; return openEps(g, D); }
     if (d.nx) return tickNext(g, D).then(() => { if (layers[layers.length - 1] === L) L.redraw(); }, () => toast(tr('Нет связи, попробуй ещё раз')));
@@ -670,7 +745,7 @@ function openFilm(base) {
   const on = () => layers[layers.length - 1] === L;
   const fresh = () => { if (on()) { if ($('fdate')) L.keep(); if (!over.contains(document.activeElement) || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) L.redraw(); } };
   if (uz === null) aboutUz(base.id).then(r => { uz = r; }, () => { uz = 0; }).then(fresh);
-  detail(base.id).then(m => { D = m; if (on()) { if ($('fdate')) L.keep(); if (!over.contains(document.activeElement) || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) L.redraw(); } }).catch(() => { bad = true; if (on()) { if ($('fdate')) L.keep(); L.redraw(); } });
+  detail(base.id).then(m => { D = m; more2.load({ ...card(m), ...base, o: m.original_title, y: +(m.release_date || '').slice(0, 4) || base.y }, m); if (on()) { if ($('fdate')) L.keep(); if (!over.contains(document.activeElement) || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) L.redraw(); } }).catch(() => { bad = true; if (on()) { if ($('fdate')) L.keep(); L.redraw(); } });
 }
 over.addEventListener('change', () => { const l = layers[layers.length - 1]; if (l && l.keep && $('fdate')) l.keep(); });
 
@@ -1126,7 +1201,7 @@ $('hnav').addEventListener('click', e => { const b = e.target.closest('button');
 document.addEventListener('change', e => { const l = layers[layers.length - 1]; if (l && l.change) l.change(e.target); if (e.target.id === 'city') { me.city = e.target.value; saveMe(); } });
 over.addEventListener('input', e => { const l = layers[layers.length - 1]; if (l && l.input) l.input(e.target); });
 over.addEventListener('keydown', e => { const l = layers[layers.length - 1]; if (e.key === 'Enter' && l && l.enter && e.target.id === 'lnew') l.enter(); });
-over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); if (b.dataset.do === 'home') return goHome(); const l = layers[layers.length - 1]; if (b.dataset.open) { l.y = over.scrollTop; return openFilm(known2(+b.dataset.open)); } if (l && l.click) l.click(b); });
+over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); if (b.dataset.do === 'home') return goHome(); const l = layers[layers.length - 1]; if (b.dataset.who) { l.y = over.scrollTop; if (l.keep && $('fdate')) l.keep(); return openPerson(+b.dataset.who); } if (b.dataset.open) { l.y = over.scrollTop; if (l.keep && $('fdate')) l.keep(); return openFilm(known2(+b.dataset.open)); } if (l && l.click) l.click(b); });
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; wipe = false; if (tab === 'mine') { sq = ''; found = null; } draw(); window.scrollTo(0, 0); });
 main.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, k = d.do;
@@ -1147,6 +1222,7 @@ main.addEventListener('click', async e => {
   if (d.kd != null) { kd = d.kd; found = null; const y = window.scrollY; draw(); window.scrollTo(0, y); if (sq) $('find').dispatchEvent(new Event('input', { bubbles: true })); return; }
   if (d.seg) { seg = d.seg; qEdit = false; return draw(); }
   if (d.tick) return tickShelf(+d.tick);
+  if (d.who) return openPerson(+d.who);
   if (d.open) return openFilm(known2(+d.open));
   if (wantClick(d, kd, () => { const y = window.scrollY; draw(); window.scrollTo(0, y); })) return;
   if (d.self != null) { W.tellType(me, d.self); saveMe(); const y = window.scrollY; draw(); window.scrollTo(0, y); return; }

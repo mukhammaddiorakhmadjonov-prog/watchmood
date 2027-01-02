@@ -2,6 +2,7 @@
    Секреты: BOT_TOKEN (от @BotFather), TMDB_TOKEN (API Read Access Token).
    Алгоритм считается на телефоне, здесь только вход, хранение, TMDB и бот. */
 import { LANGS, TEXT, langOf } from './texts.js';
+import { sagaCheck } from './sagacheck.js';
 import { bump, EVENTS, report, gifts, person } from './stats.js';
 import { about, samples } from './translate.js';
 import { GUIDE, guide, guideChat, guideDemo } from './guide.js';
@@ -185,11 +186,11 @@ async function tick(env) {
 }
 
 /* ── TMDB: только нужные адреса, ключ остаётся здесь ── */
-const TMDB_OK = /^(discover\/(movie|tv)|trending\/(movie|tv)\/(day|week)|search\/(movie|tv|person)|(movie|tv)\/\d{1,9}(\/recommendations)?|collection\/\d{1,9}|tv\/\d{1,9}\/season\/\d{1,3})$/;
+const TMDB_OK = /^(discover\/(movie|tv)|trending\/(movie|tv)\/(day|week)|search\/(movie|tv|person)|(movie|tv)\/\d{1,9}(\/recommendations)?|collection\/\d{1,9}|person\/\d{1,9}|tv\/\d{1,9}\/season\/\d{1,3})$/;
 async function tmdb(env, path, search) {
   if (!TMDB_OK.test(path)) return json({ error: 'path' }, 404);
   const r = await fetch(`https://api.themoviedb.org/3/${path}${search}`, { headers: { Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: 'application/json' },
-    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': /^(movie|collection)\//.test(path) ? 7 * DAY : /^tv\//.test(path) ? DAY / 2 : 3600, '400-599': 0 } } });
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': /^(movie|collection)\//.test(path) ? 7 * DAY : /^(tv|person)\//.test(path) ? DAY / 2 : 3600, '400-599': 0 } } });
   return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': r.ok ? 'private, max-age=3600' : 'no-store' } });
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -307,7 +308,8 @@ async function healHook(env) {
 }
 
 /* Открой /setup в браузере после загрузки: проверит ключи и сам настроит бота. Повторять безопасно */
-async function setup(env, origin, uz, demo, cut) {
+async function setup(env, origin, uz, demo, cut, saga) {
+  if (/^\d$/.test(saga || '')) return new Response((await sagaCheck(env, +saga)).join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   const L = [], ok = (n, v, h) => { L.push(`${v ? 'ГОТОВО ' : 'ОШИБКА '} ${n}${v ? '' : ': ' + h}`); return v; };
   /* Сбой одной проверки не роняет страницу; ключи из текста ошибки вырезаем */
   const hide = e => [env.BOT_TOKEN, env.TMDB_TOKEN].filter(Boolean).reduce((t, k) => t.split(k).join('***'), String(e && e.message || e)).replace(/\d{6,}:[\w-]{20,}|eyJ[\w.-]+/g, '***').slice(0, 200);
@@ -348,7 +350,7 @@ const clean = env => { const e = { ...env }; for (const k in DEFAULTS) e[k] ||= 
 export default {
   async fetch(req, env0) {
     const env = clean(env0), url = new URL(req.url), origin = new URL(env.APP_URL).origin;
-    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'), url.searchParams.has('guide'), url.searchParams.has('hero'));
+    if (url.pathname === '/setup') return setup(env, url.origin, url.searchParams.has('uz'), url.searchParams.has('guide'), url.searchParams.has('hero'), url.searchParams.get('saga'));
     if (url.pathname === '/bot' && req.method === 'POST') {
       if (!env.BOT_TOKEN || !same(req.headers.get('X-Telegram-Bot-Api-Secret-Token'), await hookSecret(env))) return new Response('no', { status: 403 });
       let up = {};

@@ -1,0 +1,6 @@
+/* Хронология: таблица вселенных читается, фильмы находятся и не путаются */
+import a from 'node:assert/strict'; import '../docs/saga.js'; const S = globalThis.WMSaga, L = S.sagas();
+a.ok(L.length > 60); for (const s of L) { a.ok(s.name.ru && s.name.en, s.name.ru); a.ok(s.parts.some(p => p.kind === 'main'), s.name.ru); for (const p of s.parts) { a.ok(p.items.length, s.name.ru + p.name.ru); for (const i of p.items) a.ok(i.t && i.y > 1900 && i.y < 2030 && i.k, i.t); } const K = s.parts.flatMap(p => p.items.map(i => i.k + i.y + i.tv)); a.equal(new Set(K).size, K.length, 'повтор: ' + s.name.ru); }
+a.equal(S.find('The Gentlemen', 2024, true).name.ru, 'Джентльмены'); a.equal(S.find('The Gentlemen', 2019, false).name.ru, 'Джентльмены'); a.equal(S.find('The Flash', 2014, true).name.en, 'Arrowverse'); a.equal(S.find('The Flash', 2023, false).name.en, 'DC Extended Universe'); a.equal(S.find('The Mummy', 2017, false), null); a.equal(S.find('Inception', 2010, false), null);
+const i = { k: S.key('Dune'), y: 2021 }; a.equal(S.choose(i, [{ id: 1, original_title: 'Dune', release_date: '1984-01-01', vote_count: 9 }, { id: 2, original_title: 'Dune', release_date: '2021-09-15', vote_count: 5 }, { id: 3, original_title: 'Dune World', release_date: '2021-01-01', vote_count: 99 }]).id, 2); a.equal(S.choose(i, []), null);
+console.log('Хронология: всё сошлось,', L.length);
