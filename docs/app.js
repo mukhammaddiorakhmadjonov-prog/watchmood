@@ -109,7 +109,7 @@ const paint = (html, cls = '') => { over.className = cls; over.innerHTML = html;
 const nav2 = (done = '') => `<div class="nav2"><button data-do="back">${ic('left')} ${tr('Назад')}</button><button data-do="home">${ic('home')} ${tr('Домой')}</button>${done ? `<button class="go" data-do="back">${done}</button>` : ''}</div>`;
 const topBar = (t, done) => `${nav2(done)}${t ? `<h2 class="ttl">${esc(t)}</h2>` : ''}`;
 let home = false; const atHome = () => tab === 'pick' && (home || (!quiz && !result));
-function goHome() { closeAll(); tab = 'pick'; home = true; wipe = false; draw(); window.scrollTo(0, 0); }
+function goHome() { closeAll(); tab = 'pick'; home = true; wipe = false; noFind(); draw(); window.scrollTo(0, 0); }
 /* Пока идёт подбор, человек может уйти на другую страницу: поверх неё ничего не рисуем */
 const show = html => { if (tab === 'pick' && !home) { main.innerHTML = html; btn(); } };
 /* Цвет и значок вместе с текстом: вариант узнаётся, даже если цвет не различается */
@@ -247,7 +247,9 @@ async function choose(p) {
 
 /* ───────── Экраны вкладок ───────── */
 function draw() { draw.tabs();
+  const a = document.activeElement, typing = a && a.id === 'find' && [a.value, a.selectionStart];   // обновление с сервера не должно сбивать набор
   ({ pick: drawPick, mine: drawMine, self: drawSelf })[tab](); btn();
+  const el = typing && $('find'); if (el && sq) { el.value = typing[0]; el.focus({ preventScroll: true }); try { el.setSelectionRange(typing[1], typing[1]); } catch {} }
 }
 draw.tabs = () => {
   document.querySelectorAll('#nav button').forEach(b => { b.firstElementChild.innerHTML = ic({ pick: 'film', mine: 'book', self: 'solo' }[b.dataset.tab]); b.lastElementChild.textContent = { pick: tr('Подбор'), mine: tr('Моё кино'), self: tr('Я') }[b.dataset.tab]; });
@@ -272,13 +274,17 @@ const seeArt = () => { if (artEye) document.querySelectorAll('[data-art]:empty')
 const TILES_TV = () => [['shows', 'tv', tr('Мои серии'), tr('Отметить, что посмотрел')], ['sched', 'cal', tr('Расписание'), tr('Когда выйдут новые серии')]];
 const hubOf = A => `<div class="hub">${A.map(([k, i, t, s]) => `<button data-do="${k}"><i>${ic(i)}</i><b>${t}</b><small>${s}</small></button>`).join('')}</div>`;
 const hub = () => hubOf([...TILES_TV(), ['together', 'duo', tr('Выбрать вместе'), tr('На двоих или компанию')], ['friends', 'friends', tr('Друзья'), tr('Совпадение вкусов и советы')], ['news', 'bell', tr('Новинки'), tr('Что вышло и что скоро')], ['guide', 'bot', tr('Киногид'), tr('Попроси своими словами')]]);
+/* Поиск: один и тот же на главной и в «Моём кино» */
+const finder = () => `<label class="find">${ic('search')}<input id="find" type="search" placeholder="${tr('Фильм, сериал, актёр или режиссёр')}" value="${esc(sq)}" aria-label="${tr('Фильм, сериал, актёр или режиссёр')}"></label><div id="found"></div>`;
+const noFind = () => { sq = ''; found = null; folk = []; clearTimeout(st); };
 function drawPick() {
   if (!home && quiz && !result) return drawQuiz();
   if (!home && result) return drawResult();
   const x = tonight(), going = quiz && !result && known();
   const n = Object.keys(me.asked).length;
-  main.innerHTML = known() ? `<div class="hero lit">${wall()}<h2>${tr('Что посмотрим сегодня?')}</h2><p>${going ? tr('Ты начал отвечать на вопросы. Можно продолжить с того же места.') : x ? `${tr('Помню твоё настроение: ты отвечал')}${atTime(x)}. ${tr('Могу подобрать по тем же ответам, без вопросов.')}` : tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p>${going || result ? `<button class="go wide" data-do="resume">${going ? tr('Продолжить') : tr('Показать последний подбор')}</button>` : ''}${x && !going ? `<div class="two2"><button class="${result ? 'sec' : 'go'}" data-reuse="film">${ic('film')} ${tr('Фильм')}</button><button class="${result ? 'sec' : 'go'}" data-reuse="tv">${ic('tv')} ${tr('Сериал')}</button></div>` : ''}<button class="${going || result || x ? 'sec' : 'go wide'}" data-do="start">${going ? tr('Начать заново') : x ? `${ic('redo')} ${tr('Настроение изменилось, ответить заново')}` : tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>${shelf()}${hub()}${gift()}<button class="lists" data-do="lists"><span><b>${tr('Подборки')}</b><small>${tr('100 фильмов, которые стоит увидеть, и ещё десятки списков')}</small></span>${artBox(C.ALL[0])}</button>${brief()}`
-    : `<div class="hero lit">${wall()}<h2>${tr('Фильм под твой характер и настроение')}</h2><p>${tr('Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.')}</p>${langs()}<button class="go wide" data-do="start">${n ? tr('Продолжить') : tr('Познакомиться')}</button></div>${hub()}${brief()}`;
+  main.innerHTML = finder() + (known() ? `<div class="hero lit">${wall()}<h2>${tr('Что посмотрим сегодня?')}</h2><p>${going ? tr('Ты начал отвечать на вопросы. Можно продолжить с того же места.') : x ? `${tr('Помню твоё настроение: ты отвечал')}${atTime(x)}. ${tr('Могу подобрать по тем же ответам, без вопросов.')}` : tr('Я тебя помню. Ответь на быстрые вопросы о вечере, их не больше 17.')}</p>${going || result ? `<button class="go wide" data-do="resume">${going ? tr('Продолжить') : tr('Показать последний подбор')}</button>` : ''}${x && !going ? `<div class="two2"><button class="${result ? 'sec' : 'go'}" data-reuse="film">${ic('film')} ${tr('Фильм')}</button><button class="${result ? 'sec' : 'go'}" data-reuse="tv">${ic('tv')} ${tr('Сериал')}</button></div>` : ''}<button class="${going || result || x ? 'sec' : 'go wide'}" data-do="start">${going ? tr('Начать заново') : x ? `${ic('redo')} ${tr('Настроение изменилось, ответить заново')}` : tr('Подобрать фильм или сериал')}</button>${list('want').length ? `<button class="sec" data-do="wantlist">${tr('Выбрать из моего списка (')}${list('want').length})</button>` : ''}</div>${shelf()}${hub()}${gift()}<button class="lists" data-do="lists"><span><b>${tr('Подборки')}</b><small>${tr('100 фильмов, которые стоит увидеть, и ещё десятки списков')}</small></span>${artBox(C.ALL[0])}</button>${brief()}`
+    : `<div class="hero lit">${wall()}<h2>${tr('Фильм под твой характер и настроение')}</h2><p>${tr('Сначала знакомство: 25 быстрых вопросов о тебе, один раз. Отвечай не задумываясь. Можно прерваться, ответы сохранятся.')}</p>${langs()}<button class="go wide" data-do="start">${n ? tr('Продолжить') : tr('Познакомиться')}</button></div>${hub()}${brief()}`);
+  drawFound();
 }
 /* Поддержка проекта: на главной и во вкладке «Я». Новичку до знакомства не показываем */
 const gift = () => `<div class="gift"><h3>${ic('gift')} ${tr('Поддержать проект')}</h3><p class="sub">${tr('Всё в приложении бесплатно. Донат по желанию и ничего не открывает.')}</p><div class="sums">${[25, 50, 100, 250, 500].map(n => `<button data-gift="${n}">${ic('star')}<span>${n}</span></button>`).join('')}</div><p class="sub" style="font-size:14px">${tr('Создатель увидит твоё имя и сумму. Донатом ты принимаешь условия: команда /terms в чате с ботом. Вернуть можно 21 день: /paysupport.')}</p></div>`;
@@ -287,6 +293,7 @@ const brief = () => `<section class="brief"><h3>${tr('Что умеет WatchMoo
 const FNS = () => [
   [tr('Найти, что посмотреть'), [
     ['target', tr('Подбор на вечер'), tr('Отвечаешь на быстрые вопросы о вечере и получаешь до пяти вариантов. У каждого написано, почему он подходит.')],
+    ['search', tr('Поиск'), tr('Строка на главной и в «Моём кино» ищет фильмы, сериалы, актёров и режиссёров.')],
     ['moon', tr('Память о настроении'), tr('Ответы хранятся 6 часов. В это время можно подбирать ещё, в том числе из своего списка, без новых вопросов.')],
     ['bot', tr('Киногид'), tr('Напиши обычными словами, например «что-то как Интерстеллар, но легче». Работает в приложении и прямо в чате с ботом, до 20 вопросов в день.')],
     ['trophy', tr('Подборки'), tr('100 фильмов, которые стоит увидеть, лучшее по годам, жанрам и странам, а ещё сериалы. В каждой подборке видно, сколько ты уже посмотрел.')]]],
@@ -361,7 +368,7 @@ function drawMine() {
   else if (seg === 'fav') body = `<div class="grid4">${L.map(tile).join('')}</div>`;
   else { const M = []; for (const f of L) { const g = X.group(f); if (!M.length || M[M.length - 1][0] !== g) M.push([g, []]); M[M.length - 1][1].push(f); } body = M.map(([g, A]) => `<h3 class="month">${g}<small>${A.length}</small></h3><div class="grid4">${A.map(tile).join('')}</div>`).join(''); }
   main.innerHTML = `<h2>${tr('Моё кино')}</h2><p class="sub">${S.length ? pl(S.length, 'просмотр', 'просмотра', 'просмотров') : tr('Дневник пока пуст')}</p>
-  <label class="find">${ic('search')}<input id="find" type="search" placeholder="${tr('Фильм, сериал, актёр или режиссёр')}" value="${esc(sq)}" aria-label="${tr('Фильм, сериал, актёр или режиссёр')}"></label><div id="found"></div>
+  ${finder()}
   ${S.length ? `<div class="quick">${quick('swipe', 'swipe', tr('Свайпы'))}${quick('stats', 'chart', tr('Статистика'))}${quick('export', 'share', tr('Поделиться'))}</div>` : `<button class="go wide" style="margin:14px 0" data-do="swipe">${ic('swipe')} ${tr('Пополнить свайпами')}</button>`}
   ${shelf()}${hubOf(TILES_TV())}<div class="duo"><button data-do="lists">${artBox(C.ALL[0])}<b>${tr('Подборки')}</b><small>${pl(C.ALL.length, 'список', 'списка', 'списков')}</small></button><button data-do="mylists"><span class="art" aria-hidden="true">${mineArt.length ? art3(mineArt) : ic('folder')}</span><b>${tr('Мои списки')}</b><small>${myLists().length ? pl(myLists().length, 'список', 'списка', 'списков') : tr('Создать')}</small></button></div>
   <div class="tiles">${[['seen', tr('Дневник'), S.length], ['want', tr('Хочу посмотреть'), N.length], ['fav', tr('Любимые'), F.length]].map(([k, t, n]) => `<button data-seg="${k}" aria-pressed="${seg === k}"><b>${n}</b><span>${t}</span></button>`).join('')}</div>${kinds()}
@@ -376,7 +383,7 @@ async function search(q, k) { try { const Q = { query: q, include_adult: false }
 document.addEventListener('input', e => {
   if (e.target.id !== 'find') return;
   sq = e.target.value.trim(); found = null; clearTimeout(st); drawFound();
-  if (sq) st = setTimeout(async () => { const q = sq, [r, w] = await Promise.all([search(q, kd), searchPeople(q)]); if (q === sq) { found = r; folk = w; drawFound(); } }, 400);
+  if (sq) st = setTimeout(async () => { const q = sq, [r, w] = await Promise.all([search(q, tab === 'mine' ? kd : ''), searchPeople(q)]); if (q === sq) { found = r; folk = w; drawFound(); } }, 400);
 });
 const KIND = [['Сангвиник', tr('бодрый, общительный, быстро отхожу')], ['Холерик', tr('энергичный, вспыльчивый, всё остро')], ['Флегматик', tr('спокойный, ровный, без спешки')], ['Меланхолик', tr('тихий, чувствительный, долго переживаю')]];
 const LOGO = '<svg viewBox="0 0 24 24" role="img" aria-label="TMDB"><path d="M6.62 12a2.291 2.291 0 0 1 2.292-2.295h-.013A2.291 2.291 0 0 1 11.189 12a2.291 2.291 0 0 1-2.29 2.291h.013A2.291 2.291 0 0 1 6.62 12zm10.72-4.062h4.266a2.291 2.291 0 0 0 2.29-2.291 2.291 2.291 0 0 0-2.29-2.296H17.34a2.291 2.291 0 0 0-2.291 2.296 2.291 2.291 0 0 0 2.29 2.29zM2.688 20.645h8.285a2.291 2.291 0 0 0 2.291-2.292 2.291 2.291 0 0 0-2.29-2.295H2.687a2.291 2.291 0 0 0-2.291 2.295 2.291 2.291 0 0 0 2.29 2.292zm10.881-6.354h.81l1.894-4.586H15.19l-1.154 3.008h-.013l-1.135-3.008h-1.154zm4.208 0h1.011V9.705h-1.011zm2.878 0h3.235v-.93h-2.223v-.933h1.99v-.934h-1.99v-.855h2.107v-.934h-3.112zM1.31 7.941h1.01V4.247h1.31v-.895H0v.895h1.31zm3.747 0h1.011V5.959h1.958v1.984h1.011v-4.59h-1.01v1.711H6.061V3.351H5.057zm5.348 0h3.242v-.933H11.41v-.934h1.99v-.933h-1.99v-.856h2.107v-.934h-3.112zM.162 14.296h1.005v-3.52h.013l1.167 3.52h.765l1.206-3.52h.013v3.52h1.011v-4.59H3.82L2.755 12.7h-.013L1.686 9.705H.156zm14.534 6.353h1.641a3.188 3.188 0 0 0 .98-.149 2.531 2.531 0 0 0 .824-.437 2.123 2.123 0 0 0 .567-.713 2.193 2.193 0 0 0 .223-.983 2.399 2.399 0 0 0-.218-1.07 1.958 1.958 0 0 0-.586-.716 2.405 2.405 0 0 0-.873-.392 4.349 4.349 0 0 0-1.046-.13h-1.519zm1.013-3.656h.596a2.26 2.26 0 0 1 .606.08 1.514 1.514 0 0 1 .503.244 1.167 1.167 0 0 1 .34.412 1.28 1.28 0 0 1 .13.587 1.546 1.546 0 0 1-.13.658 1.127 1.127 0 0 1-.347.433 1.41 1.41 0 0 1-.518.238 2.797 2.797 0 0 1-.649.07h-.538zm4.686 3.656h1.88a2.997 2.997 0 0 0 .613-.064 1.735 1.735 0 0 0 .554-.214 1.221 1.221 0 0 0 .402-.39 1.105 1.105 0 0 0 .155-.606 1.188 1.188 0 0 0-.071-.415 1.01 1.01 0 0 0-.204-.34 1.087 1.087 0 0 0-.317-.24 1.297 1.297 0 0 0-.413-.13v-.012a1.203 1.203 0 0 0 .575-.366.962.962 0 0 0 .216-.648 1.081 1.081 0 0 0-.149-.603 1.022 1.022 0 0 0-.389-.354 1.673 1.673 0 0 0-.54-.169 4.463 4.463 0 0 0-.6-.041h-1.712zm1.011-3.734h.687a1.4 1.4 0 0 1 .24.022.748.748 0 0 1 .22.075.432.432 0 0 1 .16.147.418.418 0 0 1 .061.236.47.47 0 0 1-.055.233.433.433 0 0 1-.146.156.62.62 0 0 1-.204.084 1.058 1.058 0 0 1-.23.026h-.745zm0 1.835h.765a1.96 1.96 0 0 1 .266.02 1.015 1.015 0 0 1 .26.07.519.519 0 0 1 .204.152.406.406 0 0 1 .08.26.481.481 0 0 1-.06.253.519.519 0 0 1-.16.168.62.62 0 0 1-.217.09 1.155 1.155 0 0 1-.237.027H21.4z"/></svg>';
@@ -1202,7 +1209,7 @@ document.addEventListener('change', e => { const l = layers[layers.length - 1]; 
 over.addEventListener('input', e => { const l = layers[layers.length - 1]; if (l && l.input) l.input(e.target); });
 over.addEventListener('keydown', e => { const l = layers[layers.length - 1]; if (e.key === 'Enter' && l && l.enter && e.target.id === 'lnew') l.enter(); });
 over.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do === 'back') return goBack(); if (b.dataset.do === 'home') return goHome(); const l = layers[layers.length - 1]; if (b.dataset.who) { l.y = over.scrollTop; if (l.keep && $('fdate')) l.keep(); return openPerson(+b.dataset.who); } if (b.dataset.open) { l.y = over.scrollTop; if (l.keep && $('fdate')) l.keep(); return openFilm(known2(+b.dataset.open)); } if (l && l.click) l.click(b); });
-$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; wipe = false; if (tab === 'mine') { sq = ''; found = null; } draw(); window.scrollTo(0, 0); });
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; wipe = false; noFind(); draw(); window.scrollTo(0, 0); });
 main.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, k = d.do;
   if (d.y != null) { snap(); W.answerTrait(me, W.nextItem(me).id, +d.y, performance.now() - t0); saveMe(); return next(); }
@@ -1281,7 +1288,7 @@ async function retitle() {
 const VER = +(/app\.js\?v=(\d+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src) || [])[1] || 0;
 const newer = async () => { try { const n = +(/app\.js\?v=(\d+)/.exec(await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text()) || [])[1]; return n > VER && +new URLSearchParams(location.search).get('r') !== n ? n : 0; } catch { return 0; } };
 const update = n => { if (n) location.replace(location.pathname + '?r=' + n + DEEP.filter(k => link0[k]).map(k => `&${k}=${encodeURIComponent(link0[k])}`).join('') + location.hash); return !!n; };
-const calm = n => (!quiz || result) && !layers.length && update(n);   // посреди вопросов или открытой карточки не дёргаем
+const calm = n => (!quiz || result) && !layers.length && !sq && update(n);   // посреди вопросов или открытой карточки не дёргаем
 document.addEventListener('visibilitychange', () => { if (!document.hidden) newer().then(calm); });
 const link0 = Object.fromEntries(new URLSearchParams(location.search));
 async function boot() {
