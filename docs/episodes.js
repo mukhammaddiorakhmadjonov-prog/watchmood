@@ -47,6 +47,16 @@ function patch(f, D, M, day, now) {
   return { status: 'seen', hide: null, s: D.number_of_seasons || f.s, lw: now, ...(done && over ? { st: null, sn: null, ep: null, nx: null, wn: null, en: null, air: null, ...(f.date ? {} : { date: day }) }
     : { st: 'now', sn: nx ? nx[0] : S.length ? S[S.length - 1].n : 1, ep: Object.keys(ep).length ? ep : null, nx, wn: w, en: n, air: at || null }) };
 }
-const api = { exact, unpack, pack, seasons, nums, marks, has, cnt, set, upto, full, next, patch };
+/* Расписание: [{ f, seasons: [{ n, eps }] }] раскладываем по дням от from до to. Серии одного сериала за один день идут одной строкой */
+function calendar(items, from, to) {
+  const days = new Map();
+  for (const x of items) for (const s of x.seasons) for (const e of s.eps) {
+    const d = e.air_date; if (!d || d < from || d > to || !(e.episode_number > 0)) continue;
+    const A = days.get(d) || days.set(d, []).get(d), g = A.find(y => y.f.id === x.f.id && y.s === s.n && y.b === e.episode_number - 1);
+    if (g) { g.b = e.episode_number; g.name = ''; } else A.push({ f: x.f, x, s: s.n, a: e.episode_number, b: e.episode_number, first: e === s.eps.find(z => z.episode_number > 0), name: e.name || '' });
+  }
+  return [...days].sort((a, b) => a[0].localeCompare(b[0]));
+}
+const api = { calendar, exact, unpack, pack, seasons, nums, marks, has, cnt, set, upto, full, next, patch };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WMEps = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -10,4 +10,6 @@ p=E.patch({},{...D,status:'Ended'},M,'x',5);a.equal(p.st,null);a.equal(p.date,'x
 M=E.marks({status:'seen',added:Date.parse('2021-06-01')},D);a.deepEqual(E.next(M,S),[3,1]);
 E.set(M,S[0],3,false);a.equal(E.cnt(M,S[0]),7);
 S=E.seasons({...D,last_episode_to_air:{season_number:3,episode_number:30}});a.deepEqual(E.nums(S[2]).slice(0,1),[23]);
+const e=(n,d)=>({episode_number:n,air_date:d,name:'N'+n}),C=E.calendar([{f:{id:-1},seasons:[{n:2,eps:[e(0,'2030-01-02'),e(1,'2030-01-02'),e(2,'2030-01-02'),e(3,'2030-01-09'),e(4,null)]}]},{f:{id:-2},seasons:[{n:1,eps:[e(5,'2030-01-02'),e(6,'2029-01-01')]}]}],'2030-01-01','2030-01-31');
+a.deepEqual(C.map(([d,L])=>[d,L.map(y=>[y.f.id,y.s,y.a,y.b,y.first])]),[['2030-01-02',[[-1,2,1,2,true],[-2,1,5,5,true]]],['2030-01-09',[[-1,2,3,3,false]]]]);
 console.log('Трекер серий: всё сошлось');

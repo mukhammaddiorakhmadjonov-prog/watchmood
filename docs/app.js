@@ -268,7 +268,10 @@ const artBox = c => { const A = artOf(c); setTimeout(seeArt); return `<span clas
 const artEye = 'IntersectionObserver' in window ? new IntersectionObserver(E => E.forEach(async e => { if (!e.isIntersecting) return; const el = e.target, c = C.ALL.find(c => c.id === el.dataset.art); artEye.unobserve(el);
   try { const r = await tm(c.tv ? 'discover/tv' : 'discover/movie', { include_adult: false, ...(c.q || { sort_by: 'vote_average.desc', 'vote_count.gte': 9000 }), ...(c.tv ? { without_genres: T.BAN.join(',') } : {}), page: 1 }), A = (r.results || []).map(m => m.poster_path).filter(Boolean).slice(0, 3); ls.set('art.' + c.id, A); el.innerHTML = art3(A); } catch {} }), { rootMargin: '200px' }) : null;
 const seeArt = () => { if (artEye) document.querySelectorAll('[data-art]:empty').forEach(el => artEye.observe(el)); };
-const hub = () => `<div class="hub">${[['together', 'duo', tr('Выбрать вместе'), tr('На двоих или компанию')], ['friends', 'friends', tr('Друзья'), tr('Совпадение вкусов и советы')], ['news', 'bell', tr('Новинки'), tr('Что вышло и что скоро')], ['guide', 'bot', tr('Киногид'), tr('Попроси своими словами')]].map(([k, i, t, s]) => `<button data-do="${k}"><i>${ic(i)}</i><b>${t}</b><small>${s}</small></button>`).join('')}</div>`;
+/* Серии: отметки и расписание. Плитки видны всегда, даже если ни один сериал ещё не начат */
+const TILES_TV = () => [['shows', 'tv', tr('Мои серии'), tr('Отметить, что посмотрел')], ['sched', 'cal', tr('Расписание'), tr('Когда выйдут новые серии')]];
+const hubOf = A => `<div class="hub">${A.map(([k, i, t, s]) => `<button data-do="${k}"><i>${ic(i)}</i><b>${t}</b><small>${s}</small></button>`).join('')}</div>`;
+const hub = () => hubOf([...TILES_TV(), ['together', 'duo', tr('Выбрать вместе'), tr('На двоих или компанию')], ['friends', 'friends', tr('Друзья'), tr('Совпадение вкусов и советы')], ['news', 'bell', tr('Новинки'), tr('Что вышло и что скоро')], ['guide', 'bot', tr('Киногид'), tr('Попроси своими словами')]]);
 function drawPick() {
   if (!home && quiz && !result) return drawQuiz();
   if (!home && result) return drawResult();
@@ -293,7 +296,8 @@ const FNS = () => [
     ['send', tr('Посоветовать'), tr('Любой фильм или сериал можно отправить другу или в любой чат прямо из карточки.')]]],
   [tr('Помнить и не пропускать'), [
     ['book', tr('Кинодневник'), tr('Всё, что ты посмотрел: даты, оценки, отзывы, комментарии и любимые фильмы. Десятки фильмов можно отметить свайпами за пару минут.')],
-    ['tv', tr('Трекер серий'), tr('Ставишь галочки по сериям или сразу на весь сезон. На главной всегда видно, какая серия следующая.')],
+    ['tv', tr('Трекер серий'), tr('Ставишь галочки по сериям или сразу на весь сезон. Все сериалы собраны на странице «Мои серии», и видно, какая серия следующая.')],
+    ['cal', tr('Расписание серий'), tr('По дням: когда выйдут серии твоих сериалов и что выходит из совсем новых.')],
     ['bell', tr('Новинки'), tr('Бот напишет, когда выйдет новый сезон твоего сериала, новая серия или фильм, которого ты ждёшь. Не чаще раза в день, лишнее можно выключить.')],
     ['mark', tr('Хочу посмотреть'), tr('Ты сам решаешь, что смотреть первым, а что потом. Рядом советы: фильмы и сериалы с самыми высокими оценками зрителей.')],
     ['folder', tr('Мои списки'), tr('Создавай свои списки под любой случай, подбирай из них под настроение и отправляй друзьям.')],
@@ -359,7 +363,7 @@ function drawMine() {
   main.innerHTML = `<h2>${tr('Моё кино')}</h2><p class="sub">${S.length ? pl(S.length, 'просмотр', 'просмотра', 'просмотров') : tr('Дневник пока пуст')}</p>
   <label class="find">${ic('search')}<input id="find" type="search" placeholder="${tr('Найти фильм или сериал')}" value="${esc(sq)}" aria-label="${tr('Найти фильм или сериал')}"></label><div id="found"></div>
   ${S.length ? `<div class="quick">${quick('swipe', 'swipe', tr('Свайпы'))}${quick('stats', 'chart', tr('Статистика'))}${quick('export', 'share', tr('Поделиться'))}</div>` : `<button class="go wide" style="margin:14px 0" data-do="swipe">${ic('swipe')} ${tr('Пополнить свайпами')}</button>`}
-  ${shelf()}<div class="duo"><button data-do="lists">${artBox(C.ALL[0])}<b>${tr('Подборки')}</b><small>${pl(C.ALL.length, 'список', 'списка', 'списков')}</small></button><button data-do="mylists"><span class="art" aria-hidden="true">${mineArt.length ? art3(mineArt) : ic('folder')}</span><b>${tr('Мои списки')}</b><small>${myLists().length ? pl(myLists().length, 'список', 'списка', 'списков') : tr('Создать')}</small></button></div>
+  ${shelf()}${hubOf(TILES_TV())}<div class="duo"><button data-do="lists">${artBox(C.ALL[0])}<b>${tr('Подборки')}</b><small>${pl(C.ALL.length, 'список', 'списка', 'списков')}</small></button><button data-do="mylists"><span class="art" aria-hidden="true">${mineArt.length ? art3(mineArt) : ic('folder')}</span><b>${tr('Мои списки')}</b><small>${myLists().length ? pl(myLists().length, 'список', 'списка', 'списков') : tr('Создать')}</small></button></div>
   <div class="tiles">${[['seen', tr('Дневник'), S.length], ['want', tr('Хочу посмотреть'), N.length], ['fav', tr('Любимые'), F.length]].map(([k, t, n]) => `<button data-seg="${k}" aria-pressed="${seg === k}"><b>${n}</b><span>${t}</span></button>`).join('')}</div>${kinds()}
   ${seg === 'want' && L.length > 1 ? `<button class="sec moodb" data-do="fromwant">${tr('Подбери из этого под настроение')}<small>${moodHint()}</small></button>` : ''}
   ${body}${seg === 'want' ? recBox(kd) : ''}`;
@@ -727,6 +731,73 @@ function openEps(base, D) {
   open(L); load(sn);
 }
 
+/* ───────── Мои серии и расписание ─────────
+   Одна страница с двумя вкладками. Отметки те же, что в карточке сериала */
+const addDay = n => { const d = new Date(); d.setDate(d.getDate() + n); return dstr(d); };
+const WD = [tr('вс'), tr('пн'), tr('вт'), tr('ср'), tr('чт'), tr('пт'), tr('сб')];
+const dayName = d => d === today() ? tr('Сегодня') : d === addDay(1) ? tr('Завтра') : d === addDay(-1) ? tr('Вчера') : `${WD[new Date(d + 'T12:00').getDay()]}, ${day2(d).slice(0, 5)}${d.slice(0, 4) === today().slice(0, 4) ? '' : '.' + d.slice(0, 4)}`;
+/* Сезоны, в которых есть свежие или будущие серии. Отменённые и давно законченные не спрашиваем */
+async function airing(f, from) {
+  const D = await detail(f.id), nx = D.next_episode_to_air, la = D.last_episode_to_air, N = new Set(); if (la && la.air_date >= from) N.add(la.season_number); if (nx) N.add(nx.season_number); if (!N.size && (D.release_date || '') >= from) N.add(1);
+  const seasons = (await Promise.all([...N].filter(n => n > 0).map(n => season(f.id, n).then(r => ({ n, eps: r.episodes || [] }), () => ({ n, eps: [] })))));
+  /* Список серий ещё пуст, но дата известна: хотя бы её и покажем */
+  for (const s of seasons) { const k = nx && nx.season_number === s.n ? nx : !nx && s.n === 1 && D.release_date >= from ? { air_date: D.release_date, episode_number: 1 } : null; if (k && !s.eps.some(e => e.air_date >= k.air_date)) s.eps = [...s.eps.filter(e => e.episode_number !== k.episode_number), k].sort((a, b) => a.episode_number - b.episode_number); }
+  return { f: films.get(f.id) || f, D, seasons };
+}
+function openShows(tab0) {
+  let t = tab0, who = 'my', q = '', R = null, tm1, all = false, span = 14; const cal = { my: null, new: null }, wait = {}, FROM = addDay(-7);
+  const on = () => layers[layers.length - 1] === L, tv = s => list(s).filter(isTv), rowE = (f, r = '') => row(f, r).replace('data-open', 'data-eps');
+  const res = () => !q ? '' : !R ? `<p class="sub" style="padding:12px 0">${tr('Ищу…')}</p>` : R.map(f => rowE(f, { seen: ic('check'), want: ic('mark') }[(films.get(f.id) || {}).status] || '')).join('') || `<p class="sub" style="padding:12px 0">${tr('Ничего не нашлось')}</p>`;
+  function mine() {
+    const N = nowTv(), W0 = tv('want'), S = tv('seen').filter(f => !f.st).sort((a, b) => (b.added || 0) - (a.added || 0)), cut = all ? S : S.slice(0, 8);
+    return `<label class="find">${ic('search')}<input id="sfind" type="search" placeholder="${tr('Найти сериал и отметить серии')}" value="${esc(q)}" aria-label="${tr('Найти сериал и отметить серии')}"></label><div id="sres">${res()}</div>
+    ${N.length ? `<h3 class="sec3">${tr('Смотрю сейчас')}</h3><div class="shows">${N.map(f => `<article><button data-eps="${f.id}" aria-label="${esc(f.t)}">${img(f.p, f.t, 'w185')}</button><div><b>${esc(f.t)}</b><small>${f.nx ? `${tr('Дальше')}: ${place(f.nx)}` : f.en ? waitNew(f) : `${tr('Сезон')} ${f.sn || 1}`}</small>${f.en ? `${bar(f.wn, f.en)}<small>${tr('Посмотрено')} ${f.wn} ${tr('из')} ${f.en}</small>` : ''}<div class="two3">${f.nx ? `<button class="tk" data-tick="${f.id}">${ic('check')} ${tr('Посмотрел')}</button>` : ''}<button class="sec" data-eps="${f.id}">${f.en ? tr('Все серии') : tr('Отметить серии')}</button></div></div></article>`).join('')}</div>` : `<p class="sub" style="margin-top:16px">${tr('Найди сериал, который смотришь, и поставь галочки на просмотренных сериях. Он появится здесь, и я запомню, какая серия следующая.')}</p>`}
+    ${W0.length ? `<h3 class="sec3">${tr('Хочу посмотреть')}</h3>${W0.slice(0, 20).map(f => rowE(f)).join('')}` : ''}
+    ${S.length ? `<h3 class="sec3">${tr('Досмотрел')}</h3>${cut.map(f => rowE(f, f.rating || '')).join('')}${S.length > cut.length ? `<button class="sec wide" style="margin-top:12px" data-allshows>${tr('Показать все')} (${S.length})</button>` : ''}` : ''}`;
+  }
+  const item = y => { const f = y.f, c = films.get(f.id) || {}, my = who === 'my', M = my && c.status === 'seen' ? E.marks(c, y.x.D) : null, S = M && E.seasons(y.x.D).find(s => s.n === y.s), out = y.day <= today();
+    let done = !!S && out; if (done) for (let i = y.a; i <= y.b; i++) if (!E.has(M, S, i)) done = false;
+    const what = y.b > y.a ? lang === 'uz' ? `${y.s}-fasl, ${y.a}–${y.b}-qismlar` : `${tr('Сезон')} ${y.s}, ${tr('серии')} ${y.a}–${y.b}` : place([y.s, y.a]), tag = y.first ? y.s === 1 ? tr('Премьера') : tr('Новый сезон') : '';
+    const line = `<button class="row cr${done ? ' dn' : ''}" ${my && out ? 'data-eps' : 'data-open'}="${f.id}">${img(f.p, f.t, 'w92')}<span><b>${esc(f.t)}</b><small>${tag ? `<em>${tag}</em> ` : ''}${what}${y.name && !/^(Серия|Episode|Эпизод|\d+)/i.test(y.name) ? ` · ${esc(y.name)}` : ''}</small></span><span class="num">${done ? ic('check') : ''}</span></button>`;
+    if (my) return line; const w = c.status === 'want', s = c.status === 'seen';
+    return `<div class="qr rec">${line}<button class="${s ? 'seen' : w ? 'want' : 'sec'}" data-add="${f.id}" ${s ? 'disabled' : ''} aria-pressed="${w || s}" aria-label="${tr('В моё расписание')}: ${esc(f.t)}">${ic(w || s ? 'check' : 'plus')}</button></div>`; };
+  function plan() {
+    const C0 = cal[who], my = who === 'my', to = my ? '9999' : addDay(span), days = C0 ? E.calendar(C0, my ? FROM : today(), to) : [], past = days.filter(([d]) => d < today()), fut = days.filter(([d]) => d >= today()), none = my && C0 ? C0.filter(x => x.D.status === 'Returning Series' && !x.seasons.some(s => s.eps.some(e => e.air_date >= today()))) : [];
+    const box = A => A.map(([d, Y]) => `<h4 class="dayh${d === today() ? ' td' : ''}">${dayName(d)}</h4>${Y.map(y => item({ ...y, day: d })).join('')}`).join('');
+    return `<div class="chips" role="group" aria-label="${tr('Чьё расписание')}">${[['my', tr('Мои сериалы')], ['new', tr('Новые сериалы')]].map(([k, n]) => `<button class="chip" data-who="${k}" aria-pressed="${who === k}">${n}</button>`).join('')}</div>
+    ${my ? '' : `<p class="sub">${tr('Популярные сериалы, которые только начались или скоро начнутся. Нажми на плюс, и сериал появится в твоём расписании.')}</p>`}
+    ${!C0 ? `<p class="sub" style="padding:14px 0">${tr('Загружаю…')}</p>` : C0.bad ? `<p class="sub" style="padding:14px 0">${tr('Нет связи')}. <button class="txt" data-re4>${tr('Повторить')}</button></p>` : `${fut.length ? box(fut) : `<p class="sub" style="padding:14px 0">${my ? C0.length ? tr('У твоих сериалов пока нет серий с объявленной датой.') : tr('Здесь будут серии сериалов, которые ты смотришь или хочешь посмотреть. Добавь их через «Новые сериалы» или поиск.') : tr('В ближайшие дни ничего не нашлось.')}</p>`}
+    ${!my && span < 42 ? `<button class="sec wide" style="margin-top:14px" data-span>${tr('Показать ещё две недели')}</button>` : ''}
+    ${past.length ? `<h3 class="sec3">${tr('Вышли за неделю')}</h3>${box(past.reverse())}` : ''}
+    ${none.length ? `<h3 class="sec3">${tr('Дата пока неизвестна')}</h3>${none.map(x => row(x.f, '')).join('')}` : ''}
+    <p class="sub" style="font-size:14px;margin-top:18px">${tr('Даты по стране, где выходит сериал. У нас серия может появиться на день позже, а озвучка ещё позже.')}</p><button class="sec wide" style="margin-top:10px" data-rems>${ic('bell')} ${tr('Настроить напоминания')}</button>`}`;
+  }
+  async function load() {
+    const k = who; if (cal[k] || wait[k]) return; wait[k] = true;
+    try {
+      let A; if (k === 'my') A = [...films.values()].filter(f => isTv(f) && (f.status === 'want' || f.status === 'seen' && f.st !== 'drop')).sort((a, b) => (b.st === 'now') - (a.st === 'now') || (b.status === 'want') - (a.status === 'want') || (b.lw || b.added || 0) - (a.lw || a.added || 0)).slice(0, 50);
+      else { const P = await some([1, 2].map(page => tm('discover/tv', { sort_by: 'popularity.desc', include_adult: false, 'first_air_date.gte': addDay(-60), 'first_air_date.lte': addDay(42), without_genres: T.BAN.join(','), page }))); A = P.flatMap(r => (r.results || []).map(T.norm)).filter(m => m.poster_path && !m.ban).map(card).filter((f, i, B) => B.findIndex(g => g.id === f.id) === i).slice(0, 24); }
+      cal[k] = await some(A.map(f => airing(f, k === 'my' ? FROM : addDay(-60))));
+    } catch { cal[k] = Object.assign([], { bad: true }); }
+    wait[k] = false; if (on() && t === 'cal' && who === k) L.keepY();
+  }
+  const L = { find: id => [...(R || []), ...[...(cal.my || []), ...(cal.new || [])].map(x => x.f)].find(f => f.id === id),
+    draw() { paint(`${topBar(t === 'my' ? tr('Мои серии') : tr('Расписание серий'))}<div class="segs" role="group">${[['my', 'check', tr('Отметить')], ['cal', 'cal', tr('Расписание')]].map(([k, i, n]) => `<button data-tb="${k}" aria-pressed="${t === k}">${ic(i)} ${n}</button>`).join('')}</div>${t === 'my' ? mine() : plan()}`); if (t === 'cal') load(); },
+    keepY() { const y = over.scrollTop; L.draw(); over.scrollTop = y; },
+    input(e) { if (e.id !== 'sfind') return; q = e.value.trim(); R = null; clearTimeout(tm1); $('sres').innerHTML = res(); if (q) tm1 = setTimeout(async () => { const w = q, r = await search(w, 'tv'); if (w === q) { R = r; const el = $('sres'); if (el && on()) el.innerHTML = res(); } }, 400); },
+    async click(b) { const d = b.dataset;
+      if (d.tb) { t = d.tb; cal.my = cal.my && cal.my.bad ? null : cal.my; L.draw(); over.scrollTop = 0; return; }
+      if (d.who) { who = d.who; return L.keepY(); }
+      if ('re4' in d) { cal[who] = null; return L.keepY(); }
+      if ('span' in d) { span += 14; return L.keepY(); }
+      if ('allshows' in d) { all = true; return L.keepY(); }
+      if ('rems' in d) { L.y = over.scrollTop; return openNews(); }
+      if (d.add) { const c = L.find(+d.add), f = films.get(c.id), w = f && f.status === 'want'; put(c, { status: w ? null : 'want', hide: null, ...(w ? {} : { added: Date.now() }) }); cal.my = null; buzz(); toast(w ? tr('Убрал из расписания') : tr('Добавил в «Хочу посмотреть» и в твоё расписание')); return L.keepY(); }
+      if (d.tick) { b.disabled = true; await tickShelf(+d.tick); if (on()) L.keepY(); return; }
+      if (d.eps) { const f = known2(+d.eps); L.y = over.scrollTop; b.disabled = true; try { const D = await detail(f.id); if (!on()) return; cal.my = null; if (E.seasons(D).length) openEps(films.get(f.id) || f, D); else { toast(tr('Ни одна серия ещё не вышла')); openFilm(f); } } catch { toast(tr('Нет связи, попробуй ещё раз')); b.disabled = false; } } } };
+  open(L);
+}
+
 /* ───────── Вместе: общий вечер ─────────
    Каждый отвечает на своём телефоне. Считает тот телефон, где нажали «Подобрать», виденное кем-то убирает сервер */
 const shareTo = (url, text) => { const u = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text); try { tg.openTelegramLink(u); } catch { window.open(u, '_blank'); } };
@@ -1044,6 +1115,7 @@ main.addEventListener('click', async e => {
   if (k === 'together') return openTogether();
   if (k === 'friends') return openFriends();
   if (k === 'news') return openNews();
+  if (k === 'shows' || k === 'sched') return openShows(k === 'sched' ? 'cal' : 'my');
   if (k === 'guide') return openGuide();
   if (k === 'about') return openAbout();
   if (k === 'lists') return openLists();
