@@ -10,7 +10,7 @@ const bot = (up, secret = hook) => S.call('/bot', { method: 'POST', headers: { '
 assert.equal((await S.call('/api/me')).status, 401);
 assert.equal((await api(sign(A).replace('%22id%22%3A11', '%22id%22%3A22'), 'me')).status, 401, 'подмена пользователя');
 assert.equal((await api(sign(A, 1e9), 'me')).status, 401, 'старая подпись');
-assert.equal((await api(A, 'tmdb/account')).status, 404);
+assert.equal((await api(A, 'tmdb/account')).status, 404); assert.equal((await api(A, 'tmdb/collection/12')).status, 200); assert.equal((await api(A, 'tmdb/collection/12/images')).status, 404);
 assert.equal((await bot({}, 'x')).status, 403);
 // дневник и изоляция
 const me = await j(api(A, 'me')); assert.equal(me.profile, null); assert.match(me.code, /^[a-z0-9]{8}$/);

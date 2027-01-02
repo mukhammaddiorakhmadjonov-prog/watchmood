@@ -985,28 +985,74 @@ function deep(q) { if (q.g) openRoom(q.g); else if (q.f) openInvite(q.f); else i
 /* ───────── Свайп дневника ───────── */
 function openSwipe() {
   const F = { dec: '', genre: '', country: '', person: null }, added = [], hist = [], inDeck = new Set();
-  let deck = [], page = 0, end = false, loading = null, gen = 0, right = 0, tv = false, mode = 'kind', people = null, msg = '';
-  const DEC = [2020, 2010, 2000, 1990, 1980];
-  const take = (raw, at) => { const ms = tv ? raw.map(T.norm) : raw, n = ms.filter(m => m.poster_path && !m.adult && !m.ban && (m.release_date || '9') <= today() && !films.has(m.id) && !inDeck.has(m.id)); n.forEach(m => inDeck.add(m.id)); const c = n.map(card); if (at == null) deck.push(...c); else deck.splice(at, 0, ...c); };
+  let deck = [], page = 0, end = false, loading = null, gen = 0, step = 0, tv = false, mode = 'kind', people = null, msg = '';
+  /* pool: из чего выбираем, deck: две ближайшие карточки, chains: недосмотренные истории из дневника, story: чей сейчас черёд частей */
+  let pool = [], chains = [], shown = [], misses = 0; const why = new Map(), groups = new Map();
+  const DEC = [2020, 2010, 2000, 1990, 1980], SW = window.WMSwipe, plainF = () => !F.dec && !F.genre && !F.country && !F.person;
+  const okM = m => m.poster_path && !m.adult && !m.ban && (m.release_date || '9') <= today() && !films.has(m.id) && !inDeck.has(m.id);
+  /* Вкус: черты характера плюс то, чему научили оценки */
+  let wts = null; const taste = m => { if (!known() && !me.log.length) return 0; wts ||= W.posterior(me, {}).w; const f = W.fromTmdb(m); return W.FEATS.reduce((s, k, i) => s + wts[W.K[k]] * (f.x[i] - 5) / 5, 0) + wts[W.K.persona] * W.personaFit(me, f) + .2 * ((m.vote_average || 6.5) - 6.5); };
+  const entry = (m, src) => ({ c: { ...card(m), lg: m.original_language }, votes: m.vote_count, taste: taste(m), src, at: step });
+  function take(raw, src) { for (const m of tv ? raw.map(T.norm) : raw) if (okM(m)) { inDeck.add(m.id); pool.push(entry(m, src)); } else if (src) { const x = pool.find(x => x.c.id === m.id); if (x && !x.src) { x.src = src; x.at = step; } } }
+  /* Похожее на просмотренное. Если выбраны годы или жанр, берём только подходящее, а для страны и актёра это не проверить */
+  async function similar(f) {
+    if (F.country || F.person) return; const my = gen; try { const r = await tm(`${tv ? 'tv' : 'movie'}/${Math.abs(f.id)}/recommendations`); if (my !== gen) return;
+      take((r.results || []).filter(m => m.vote_count > (tv ? 100 : 300) && (!F.genre || (m.genre_ids || []).includes(+F.genre)) && (!F.dec || Math.floor(+(m.release_date || m.first_air_date || '').slice(0, 4) / 10) * 10 === +F.dec)).slice(0, 8), f.t); } catch {}
+  }
+  /* Все части истории, в которую входит фильм. У сериалов таких связей в базе нет */
+  async function story(f) { if (f.id < 0) return null; const c = (await detail(f.id)).belongs_to_collection; if (!c) return null; const r = await tm('collection/' + c.id), ch = { id: c.id, name: SW.title(r.name || c.name), parts: (r.parts || []).filter(m => m.release_date).sort((a, b) => a.release_date.localeCompare(b.release_date)) }; for (const m of ch.parts) groups.set(m.id, ch); groups.set(f.id, ch); return ch; }
+  const queued = id => deck.some(x => x.id === id);
+  const nth = (ch, id) => { const A = ch.parts.filter(m => m.release_date <= today()), i = A.findIndex(x => x.id === id) + 1; return lang === 'uz' ? `${i}-qism, jami ${A.length}` : `${tr('часть')} ${i} ${tr('из')} ${A.length}`; };
+  const partsOf = ch => SW.left(ch, id => films.has(id) || queued(id), today()).map(m => { inDeck.add(m.id); pool = pool.filter(x => x.c.id !== m.id); why.set(m.id, `${esc(ch.name)}: ${nth(ch, m.id)}`); return { ...card(m), ch: ch.id }; });
+  /* Начало колоды: похожее на любимое и пропущенные части того, что уже в дневнике */
+  async function seeds() {
+    if (!plainF()) return; const my = gen, mix = A => A.map(f => [Math.random(), f]).sort((a, b) => a[0] - b[0]).map(x => x[1]), S = list('seen').filter(f => isTv(f) === tv), top = mix(S.filter(f => f.fav || f.rating >= 8));
+    await Promise.all([...top.slice(0, 3).map(similar), ...(tv ? [] : [...top, ...mix(S)].filter((f, i, A) => A.indexOf(f) === i).slice(0, 8)).map(f => story(f).then(ch => { if (ch && my === gen && !chains.includes(ch) && SW.left(ch, id => films.has(id), today()).length) chains.push(ch); }).catch(() => {}))]);
+  }
   async function more() {
     if (loading || end) return loading;
     const my = gen, p = ++page, q = { sort_by: 'vote_count.desc', include_adult: false, page: p };
     if (F.genre) q.with_genres = F.genre; if (F.country) q.with_origin_country = F.country; if (F.person) q.with_people = F.person.id;
     if (tv) q.without_genres = T.BAN.join(','); const D8 = tv ? 'first_air_date' : 'primary_release_date', ds = F.dec ? [+F.dec] : F.person || F.country ? [0] : DEC;
     loading = some(ds.map(d => tm(tv ? 'discover/tv' : 'discover/movie', d ? { ...q, [D8 + '.gte']: d + '-01-01', [D8 + '.lte']: d + 9 + '-12-31' } : q))).then(R => {
-      if (my !== gen) return; const L = R.map(r => r.results || []), z = []; for (let i = 0; i < 20; i++) for (const l of L) if (l[i]) z.push(l[i]); take(z); if (!z.length || p > 60) end = true;
+      if (my !== gen) return; const z = R.flatMap(r => r.results || []); take(z); if (!z.length || p > 60) end = true;
     }).catch(() => { if (my === gen) { page--; msg = tr('Нет связи'); } });
-    await loading; loading = null;
+    await loading; if (my === gen) loading = null;
   }
-  async function fill() { const my = gen; msg = ''; while (deck.length < 6 && !end && !msg && my === gen) await more(); if (my === gen && layers[layers.length - 1] === L && mode === 'deck') L.draw(); }
-  const reset = () => { gen++; loading = null; deck = []; inDeck.clear(); page = 0; end = false; L.draw(); fill(); };
-  const face = f => `${img(f.p, f.t, 'w500')}<em></em><div><h2>${esc(f.t)}</h2><small>${[f.o !== f.t && esc(f.o), f.y].filter(Boolean).join(', ')}</small><small data-cast="${f.id}"></small></div>`;
-  function cast(f) { if (f) detail(f.id).then(m => { const el = over.querySelector(`[data-cast="${f.id}"]`); if (el) el.textContent = m.credits.cast.slice(0, 3).map(c => c.name).join(', '); }).catch(() => {}); }
+  /* Дополняем колоду до двух карточек: следующая нужна сразу, остальные решаем после свайпа, когда знаем больше */
+  function deal() {
+    while (deck.length < 2) {
+      if (chains.length && step % 7 === 2 && !deck.some(c => c.ch)) { const A = partsOf(chains.shift()); if (A.length) { deck.push(...A); continue; } }
+      const kind = [...films.values()].filter(f => isTv(f) === tv), i = SW.pick(pool, SW.habits(kind), shown, step + deck.length); if (i < 0) break;
+      const [x] = pool.splice(i, 1); if (films.has(x.c.id)) continue; if (x.src) why.set(x.c.id, `${tr('Похоже на')} «${esc(x.src)}»`); else if (x.fit > .8) why.set(x.c.id, tr('Под твой вкус'));
+      shown.push({ c: x.c, src: x.src }); deck.push(x.c);
+    }
+  }
+  const enough = n => pool.length + deck.length >= n;
+  async function fill() {
+    const my = gen, on = () => my === gen && layers[layers.length - 1] === L && mode === 'deck'; msg = ''; const had = deck.length;
+    while (!enough(12) && !end && !msg && my === gen) await more(); if (my !== gen) return;
+    deal(); if (on() && (!had || msg)) L.draw();
+    while (!enough(60) && !end && !msg && my === gen) await more(); msg = deck.length ? '' : msg;
+  }
+  const reset = () => { gen++; loading = null; deck = []; pool = []; chains = []; shown = []; inDeck.clear(); page = 0; end = false; L.draw(); fill(); };
+  /* После свайпа: смотрел, значит следом идут остальные части и похожее. Не смотрел начало истории, значит продолжения убираем */
+  function link2(f, k) {
+    const my = gen, ch = groups.get(f.id);
+    misses = f.ch && k === 'no' ? misses + 1 : 0;
+    if (misses >= 2) { deck = deck.filter(c => c.ch !== f.ch); misses = 0; }
+    if (k === 'seen') {
+      similar(f); if (ch) deck.unshift(...partsOf(ch).filter(c => !queued(c.id)));
+      else if (!tv) story(f).then(c => { if (c && my === gen && (films.get(f.id) || {}).status === 'seen') deck.splice(1, 0, ...partsOf(c)); }).catch(() => {});
+    } else if (ch) { const off = new Set(SW.later(ch, f.id, id => (films.get(id) || {}).status === 'seen')); deck = deck.filter(c => !off.has(c.id)); pool = pool.filter(x => !off.has(x.c.id)); off.forEach(id => inDeck.add(id)); }
+  }
+  const face = f => `${img(f.p, f.t, 'w500')}<em></em><div>${why.has(f.id) ? `<span class="why">${why.get(f.id)}</span>` : ''}<h2>${esc(f.t)}</h2><small>${[f.o !== f.t && esc(f.o), f.y].filter(Boolean).join(', ')}</small><small data-cast="${f.id}"></small></div>`;
+  function cast(f) { if (f) detail(f.id).then(m => { const el = over.querySelector(`[data-cast="${f.id}"]`); if (el) el.textContent = m.credits.cast.slice(0, 3).map(c => c.name).join(', '); if (m.belongs_to_collection && !groups.has(f.id)) return story(f); }).catch(() => {}); }
   function act(k) {
-    const f = deck[0]; if (!f || mode !== 'deck') return; deck.shift(); hist.push([f, films.get(f.id)]); buzz();
-    if (k === 'seen') { put(f, { status: 'seen' }); added.push(f.id); if (++right % 3 === 1) { const my = gen; tm(`${tv ? 'tv' : 'movie'}/${Math.abs(f.id)}/recommendations`).then(r => { if (my === gen) { take((r.results || []).filter(m => m.vote_count > (tv ? 100 : 300)).slice(0, 4), Math.min(3, deck.length)); } }).catch(() => {}); } }
-    else put(f, { status: k });
-    L.draw(); if (deck.length < 8) fill();
+    const f = deck[0]; if (!f || mode !== 'deck') return; deck.shift(); hist.push([f, films.get(f.id)]); buzz(); const { ch, ...c } = f; step++;
+    if (k === 'seen') { put(c, { status: 'seen' }); added.push(f.id); }
+    else put(c, { status: k });
+    link2(f, k); deal(); L.draw(); if (!enough(40)) fill();
   }
   const L = { draw() {
     if (mode === 'kind') return paint(`${topBar(tr('Что отмечаем?'))}<p class="sub">${tr('Фильмы и сериалы идут отдельно и не смешиваются.')}</p><div class="opts">${[['film', tr('Фильмы')], ['tv', tr('Сериалы')]].map(([k, t]) => { const c = face2('kind', k); return `<button class="${c.cls}" ${c.st} data-deck="${k}">${c.e}<span>${t}</span></button>`; }).join('')}</div>`);
@@ -1017,18 +1063,18 @@ function openSwipe() {
     if (mode === 'filter') return paint(`${topBar(tr('Что показывать'), tr('Готово'))}<label>${tr('Годы')}<select id="s-dec"><option value="">${tr('Любые')}</option>${[...DEC, 1970, 1960, 1950].map(d => `<option value="${d}" ${F.dec === String(d) ? 'selected' : ''}>${decade(d)}</option>`).join('')}</select></label><label>${tr('Жанр')}<select id="s-genre"><option value="">${tr('Любой')}</option>${Object.entries(tv ? TG : G).map(([k, t]) => `<option value="${k}" ${F.genre === k ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>${tr('Страна')}<select id="s-country"><option value="">${tr('Любая')}</option>${[['US', tr('США')], ['GB', tr('Великобритания')], ['RU', tr('Россия')], ['SU', tr('СССР')], ['UZ', tr('Узбекистан')], ['KZ', tr('Казахстан')], ['TR', tr('Турция')], ['KR', tr('Южная Корея')], ['JP', tr('Япония')], ['IN', tr('Индия')], ['FR', tr('Франция')], ['IT', tr('Италия')], ['ES', tr('Испания')], ['DE', tr('Германия')]].map(([k, t]) => `<option value="${k}" ${F.country === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${tv ? '' : `<label>${tr('Актёр или режиссёр')}<input id="s-person" value="${esc(F.person ? F.person.name : '')}" placeholder="${tr('Например, Кристофер Нолан')}"></label><div id="ppl">${ppl()}</div>`}`);
     const f = deck[0], n = deck[1], tag = [F.dec && decade(F.dec), F.genre && (tv ? TG : G)[F.genre], F.country && tr('страна выбрана'), F.person && F.person.name].filter(Boolean).join(', ');
     paint(`${nav2()}<div class="top" style="margin:0"><button class="sec" data-do2="filter">${ic('sliders')} ${esc(tag) || (tv ? tr('Все сериалы') : tr('Все фильмы'))}</button><button class="go" data-do2="sum">${tr('Готово')}${added.length ? ' · ' + added.length : ''}</button></div><div class="stage">${n ? `<article class="sw" style="transform:scale(.95)">${face(n)}</article>` : ''}${f ? `<article class="sw" id="card">${face(f)}</article>` : `<p class="load">${msg ? msg + `. <button class="txt" data-do2="again">${tr('Повторить')}</button>` : end ? tr('Здесь всё. Попробуй другие годы или жанр') : tr('Загружаю…')}</p>`}</div><div class="keys"><button class="kn" data-k="no" ${f ? '' : 'disabled'}><i>${ic('goleft')}</i>${tr('Не смотрел')}</button><button class="kw" data-k="want" ${f ? '' : 'disabled'}><i>${ic('up')}</i>${tr('Хочу')}</button><button class="ks" data-k="seen" ${f ? '' : 'disabled'}><i>${ic('goright')}</i>${tr('Смотрел')}</button></div><div class="two2" style="margin-top:9px"><button class="sec" data-do2="undo" ${hist.length ? '' : 'disabled'}>${ic('undo')} ${tr('Отменить')}</button><button class="sec" data-do2="help">${ic('help')} ${tr('Подсказка')}</button></div>`, 'deck');
-    cast(f); cast(n); if (deck[2]) detail(deck[2].id).catch(() => {}); drag();
+    cast(f); cast(n); drag();
   },
   click(b) { const d = b.dataset;
-    if (d.deck) { tv = d.deck === 'tv'; mode = ls.get(tv ? 'swipeHelpTv' : 'swipeHelp') ? 'deck' : 'help'; L.draw(); return fill(); }
+    if (d.deck) { tv = d.deck === 'tv'; mode = ls.get(tv ? 'swipeHelpTv' : 'swipeHelp') ? 'deck' : 'help'; L.draw(); if (mode === 'deck') seeds(); return fill(); }
     if (d.k) return fly(d.k); if (d.rate) { const f = films.get(+d.rate); setFilm(f, { rating: f.rating === +d.n ? null : +d.n }); const y = over.scrollTop; L.draw(); over.scrollTop = y; return; }
     if (d.person) { F.person = people.find(p => p.id === +d.person); people = null; reset(); L.draw(); return; }
-    if (d.do2 === 'help') { mode = 'help'; return L.draw(); } if (d.do2 === 'gotit') { ls.set(tv ? 'swipeHelpTv' : 'swipeHelp', 1); mode = 'deck'; L.draw(); return fill(); }
+    if (d.do2 === 'help') { mode = 'help'; return L.draw(); } if (d.do2 === 'gotit') { ls.set(tv ? 'swipeHelpTv' : 'swipeHelp', 1); mode = 'deck'; L.draw(); seeds(); return fill(); }
     if (d.do2 === 'filter') { mode = 'filter'; L.draw(); } if (d.do2 === 'sum') { mode = 'sum'; L.draw(); } if (d.do2 === 'again') { msg = ''; L.draw(); fill(); }
     if (d.do2 === 'undo' && hist.length) { const [f, old] = hist.pop(); const i = added.indexOf(f.id); if (i >= 0) added.splice(i, 1); putBack(f.id, old); deck.unshift(f); L.draw(); } },
   back() { if (mode === 'filter') { mode = 'deck'; L.draw(); fill(); return true; } if (mode === 'deck' && added.length) { mode = 'sum'; L.draw(); return true; } },
   change(e) { const k = { 's-dec': 'dec', 's-genre': 'genre', 's-country': 'country' }[e.id]; if (k) { F[k] = e.value; reset(); } },
-  input(e) { if (e.id !== 's-person') return; const q = e.value.trim(); clearTimeout(st); if (!q) { people = null; $('ppl').innerHTML = ''; if (F.person) { F.person = null; const my = ++gen; deck = []; inDeck.clear(); page = 0; end = false; loading = null; } return; }
+  input(e) { if (e.id !== 's-person') return; const q = e.value.trim(); clearTimeout(st); if (!q) { people = null; $('ppl').innerHTML = ''; if (F.person) { F.person = null; const my = ++gen; deck = []; pool = []; shown = []; inDeck.clear(); page = 0; end = false; loading = null; } return; }
     st = setTimeout(() => tm('search/person', { query: q }).then(r => { people = r.results.slice(0, 6); if ($('ppl')) $('ppl').innerHTML = ppl(); }).catch(() => toast(tr('Поиск не ответил'))), 400); } };
   const ppl = () => (people || []).map(p => `<button class="row" style="grid-template-columns:1fr auto" data-person="${p.id}"><span><b>${esc(p.name)}</b><small>${(p.known_for || []).map(k => esc(k.title || k.name)).slice(0, 2).join(', ')}</small></span></button>`).join('');
   const TXT = { seen: tr('Смотрел'), no: tr('Не смотрел'), want: tr('Хочу посмотреть') };
@@ -1040,7 +1086,7 @@ function openSwipe() {
     c.onpointermove = v => { if (!on) return; x = v.clientX - x0; y = Math.min(0, v.clientY - y0); c.style.transform = `translate(${x}px,${y}px) rotate(${x / 22}deg)`; const k = dir(); e.textContent = TXT[k] || ''; e.className = k; e.style.opacity = k ? 1 : 0; };
     c.onpointerup = c.onpointercancel = v => { if (!on) return; on = false; const k = v.type === 'pointerup' && dir(); if (k) fly(k); else { c.style.transition = 'transform .2s'; c.style.transform = ''; e.style.opacity = 0; } x = y = 0; }; }
   if (kd) { tv = kd === 'tv'; mode = ls.get(tv ? 'swipeHelpTv' : 'swipeHelp') ? 'deck' : 'help'; }
-  open(L); if (mode !== 'kind') fill();
+  open(L); if (mode !== 'kind') { if (mode === 'deck') seeds(); fill(); }
 }
 
 /* ───────── Экспорт ───────── */
